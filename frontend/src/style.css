@@ -1,0 +1,2866 @@
+:root {
+  --bg: #12141a;
+  --bg-raised: #1a1d26;
+  --bg-hover: #21252f;
+  --border: #2a2f3a;
+  /* A hairline that has to read against a raised panel it floats over: the
+     popover's edge, the checkbox outline (non-text, 3:1 on raised). */
+  --border-strong: #3d4453;
+  --text: #e6e9ef;
+  --text-dim: #8b93a3;
+
+  /* Signal Blue in two jobs. --accent is the *outline* accent: borders, focus
+     rings, sort arrows, the tint behind --accent-text. --accent-solid is the
+     *filled* accent, the only one that ever carries white text, and it is
+     darker because #4f8cff under #fff is 3.2:1 — below AA. Hover and active
+     step further down, away from the label, so contrast rises on interaction
+     instead of collapsing (the old `filter: brightness()` did the opposite). */
+  --accent: #4f8cff;
+  --accent-solid: #2a66d8;
+  --accent-solid-hover: #2357bd;
+  --accent-solid-active: #204fb0;
+  --accent-soft: rgba(79, 140, 255, 0.16);
+  --accent-soft-hover: rgba(79, 140, 255, 0.24);
+  --accent-text: #7cacff;
+  --on-accent: #ffffff;
+
+  --green: #35c48d;
+  --green-soft: rgba(53, 196, 141, 0.14);
+  --green-text: #4fd4a0;
+  --amber: #e0a63f;
+  --amber-soft: rgba(224, 166, 63, 0.14);
+  --amber-text: #eab868;
+  --red: #e87070;
+
+  /* Waveform: quieter than body text so the played portion, which carries
+     the accent, is what the eye lands on — but above 3:1 on the dock, since
+     the unplayed trace is real information, not decoration (WCAG 1.4.11). */
+  --wave-idle: #687386;
+  --wave-played: #4f8cff;
+  /* Non-text glyphs that must stay perceivable: the drag grip, an unset heart. */
+  --icon-dim: #687386;
+  /* Punctuation between facts. Decorative; the only thing below 3:1 by design. */
+  --sep: #4d5768;
+
+  /* Camelot key colours are a standard and the same in both themes (keys.js).
+     What changes is what sits on and around them: --on-key is the ink for
+     text on a key colour (they are all pale, so it is dark in both themes),
+     and --key-rim edges a key dot where the window is pale enough to swallow
+     the pastel ones. The dark window needs no rim. */
+  --on-key: #12141a;
+  --key-rim: transparent;
+  /* The map's bubbles: an ink wash per level of nesting, and the wash of a
+     key's own colour on a bubble that holds one key. */
+  --map-group-tint: 0.04;
+  --map-key-tint: 0.1;
+  /* BPM histogram bars outside and inside the chosen range. */
+  --hist: #323845;
+  --hist-lit: #8b93a3;
+
+  --rail-w: 272px;
+  --row-h: 36px;
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4.5 6.5 3.5 3.5 3.5-3.5' fill='none' stroke='%238b93a3' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f5f6f8;
+    --bg-raised: #ffffff;
+    --bg-hover: #eef0f4;
+    --border: #dde1e8;
+    --border-strong: #b9c0cc;
+    --text: #1c2230;
+    /* 4.46:1 on the body bg was below AA; this clears it on both bg and hover. */
+    --text-dim: #5a6270;
+
+    --accent: #2f6fe4;
+    --accent-solid: #2a66d8;
+    --accent-solid-hover: #2357bd;
+    --accent-solid-active: #204fb0;
+    --accent-soft: rgba(47, 111, 228, 0.1);
+    --accent-soft-hover: rgba(47, 111, 228, 0.17);
+    /* The -text values clear 4.5:1 on their tint over every row state,
+       selected-and-hovered included (4.6 to 4.8:1 there), not just the body. */
+    --accent-text: #2253b8;
+    --on-accent: #ffffff;
+
+    --green: #199d6c;
+    --green-soft: rgba(25, 157, 108, 0.12);
+    --green-text: #0b6747;
+    --amber: #b07d17;
+    --amber-soft: rgba(176, 125, 23, 0.12);
+    --amber-text: #74510c;
+    --red: #b13a3a;
+
+    --wave-idle: #858da0;
+    --wave-played: #2f6fe4;
+    --icon-dim: #858da0;
+    --sep: #aeb6c3;
+
+    --on-key: #1c2230;
+    --key-rim: rgba(28, 34, 48, 0.32);
+    --map-group-tint: 0.045;
+    --map-key-tint: 0.2;
+    --hist: #d5dae2;
+    --hist-lit: #5a6270;
+
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4.5 6.5 3.5 3.5 3.5-3.5' fill='none' stroke='%235a6270' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    color-scheme: light;
+  }
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  font: 13px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+/* The parts of the window nobody draws still belong to the system. */
+::selection {
+  background: var(--accent-soft-hover);
+  color: var(--text);
+}
+
+input,
+select,
+button {
+  font: inherit;
+  color: inherit;
+  caret-color: var(--accent);
+}
+
+* {
+  scrollbar-color: var(--border-strong) transparent;
+  scrollbar-width: thin;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border: 3px solid transparent;
+  border-radius: 99px;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--border-strong);
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Out of sight until Tab reaches it: the first stop, straight past the top
+   bar and the rail to the rows. */
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 70;
+  padding: 7px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--bg-raised);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 550;
+  cursor: pointer;
+  transform: translateY(-48px);
+}
+
+.skip-link:focus-visible {
+  transform: none;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.mono {
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 11.5px;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.dim {
+  color: var(--text-dim);
+}
+
+/* The section-header voice of the table headers, reused for the rail's
+   facet headings: the same job, labelling a column of data. */
+.label {
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-dim);
+}
+
+/* ----------------------------------------------------------------- shell */
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+/* ---------------------------------------------------------------- top bar */
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 14px;
+  background: var(--bg-raised);
+  border-bottom: 1px solid var(--border);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.brand .icon {
+  color: var(--accent);
+}
+
+.search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 260px;
+  min-width: 160px;
+  max-width: 420px;
+  height: 32px;
+  padding: 0 8px 0 30px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  transition: border-color 0.12s ease;
+}
+
+.search-box:focus-within {
+  border-color: var(--accent);
+}
+
+.search-box > .icon {
+  position: absolute;
+  left: 9px;
+  width: 15px;
+  height: 15px;
+  color: var(--text-dim);
+}
+
+.search-box input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  background: none;
+  outline: none;
+  font-size: 12.5px;
+}
+
+.search-box input::placeholder {
+  color: var(--text-dim);
+  opacity: 1;
+}
+
+/* WebKit draws its own clear glyph; it is the right affordance, in the
+   wrong colour. */
+.search-box input::-webkit-search-cancel-button {
+  filter: grayscale(1);
+  opacity: 0.6;
+  cursor: pointer;
+}
+
+kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-raised);
+  color: var(--text-dim);
+  font: 600 10.5px/1 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+.project {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 34px;
+  padding: 0 3px 0 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.project-label {
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-dim);
+  margin-right: 2px;
+}
+
+.project-bpm {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.unit {
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.project-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--border);
+  margin: 0 1px;
+}
+
+.field {
+  height: 26px;
+  padding: 0 7px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12.5px;
+  outline: none;
+  transition: border-color 0.12s ease;
+}
+
+.field:hover {
+  border-color: var(--border-strong);
+}
+
+.field:focus,
+.field:focus-visible {
+  border-color: var(--accent);
+}
+
+.field::placeholder {
+  color: var(--text-dim);
+  opacity: 1;
+}
+
+.num-field {
+  width: 46px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 24px;
+  background-image: var(--chevron);
+  background-repeat: no-repeat;
+  background-position: right 5px center;
+  background-size: 14px;
+  cursor: pointer;
+}
+
+.project .select {
+  width: 116px;
+}
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.toggle .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.toggle-short {
+  display: none;
+}
+
+.toggle:hover:not(:disabled):not([aria-disabled='true']) {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+.toggle.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.toggle.on:hover:not(:disabled) {
+  background: var(--accent-soft-hover);
+  color: var(--accent-text);
+}
+
+.toggle:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Waiting on a project value: dimmed, but still a stop for the keyboard and
+   a click that leads to the field it needs. */
+.toggle[aria-disabled='true'] {
+  opacity: 0.5;
+}
+
+/* On, as a preference rather than a change to the sound (Auto-play): the
+   neutral "on" of a segmented option, not the Signal Blue of Match. */
+.toggle.armed {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex: none;
+}
+
+/* ---------------------------------------------------------------- buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-raised);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 550;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.btn .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.topbar .btn {
+  background: var(--bg);
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--text-dim);
+}
+
+.btn:active:not(:disabled) {
+  background: var(--bg);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.btn.primary {
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
+  color: var(--on-accent);
+}
+
+.btn.primary:hover:not(:disabled) {
+  background: var(--accent-solid-hover);
+  border-color: var(--accent-solid-hover);
+}
+
+.btn.primary:active:not(:disabled) {
+  background: var(--accent-solid-active);
+  border-color: var(--accent-solid-active);
+}
+
+.btn.danger {
+  color: var(--red);
+  border-color: var(--red);
+  background: transparent;
+}
+
+.btn.small {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.btn:focus-visible,
+.chip:focus-visible,
+.toggle:focus-visible,
+.icon-btn:focus-visible,
+.link-btn:focus-visible,
+.nav-item:focus-visible,
+.token:focus-visible,
+.seg-control button:focus-visible,
+.disclose:focus-visible,
+.fav-btn:focus-visible,
+.log-btn:focus-visible,
+.tchip-x:focus-visible,
+.th-btn:focus-visible,
+.volume input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.th-btn:focus-visible {
+  outline-offset: -2px;
+}
+
+.icon-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.icon-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--text-dim);
+}
+
+.icon-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.icon-btn.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.icon-btn.small {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+}
+
+.icon-btn.small .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.link-btn {
+  padding: 2px 4px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-dim);
+  font-size: 12px;
+  cursor: pointer;
+  text-underline-offset: 3px;
+}
+
+.link-btn:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+/* ------------------------------------------------------------------ chips */
+.chips {
+  display: flex;
+  gap: 6px;
+}
+
+.chips.wrap {
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  border-radius: 99px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.12s ease, color 0.12s ease, background 0.12s ease;
+}
+
+.chip.mini {
+  padding: 2px 9px;
+  font-size: 11.5px;
+}
+
+.chip:hover:not(.active):not(:disabled) {
+  color: var(--text);
+  border-color: var(--text-dim);
+}
+
+.chip.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.chip:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.chip-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  color: var(--text-dim);
+}
+
+.chip.active .chip-count {
+  color: inherit;
+}
+
+/* On, but not narrowing anything yet: a setting, so it stays neutral. Blue
+   arrives when it starts to filter. */
+.chip.armed {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.chip-icon {
+  width: 12px;
+  height: 12px;
+  margin-left: -3px;
+}
+
+.seg-control {
+  --seg-well: var(--bg);
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  background: var(--seg-well);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.seg-control button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.seg-control button:hover {
+  color: var(--text);
+}
+
+.seg-control button.on {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.seg-control .count {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.seg-control.mini button {
+  height: 20px;
+  padding: 0 7px;
+  font-size: 11px;
+}
+
+/* ---------------------------------------------------------------- strip */
+.strip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 42px;
+  padding: 6px 14px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  font-size: 12.5px;
+}
+
+.strip-label {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 320px;
+}
+
+.strip-msg {
+  flex: 1;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.strip-failed {
+  color: var(--red);
+}
+
+.strip-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: var(--red);
+}
+
+.progress {
+  flex: 0 1 320px;
+  min-width: 120px;
+  height: 8px;
+  border-radius: 99px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.progress .fill {
+  height: 100%;
+  width: 100%;
+  background: var(--accent);
+  transform-origin: left;
+  transition: transform 0.2s ease;
+}
+
+.progress.indeterminate .fill {
+  animation: slide 1.1s ease-in-out infinite alternate;
+}
+
+@keyframes slide {
+  from { transform: scaleX(0.3); }
+  to { transform: translateX(70%) scaleX(0.3); }
+}
+
+.pct {
+  font-size: 12px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ body */
+.body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: var(--rail-w) minmax(0, 1fr);
+}
+
+/* ------------------------------------------------------------------ rail */
+.rail {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px 14px 28px;
+  background: var(--bg-raised);
+  border-right: 1px solid var(--border);
+}
+
+.rail-nav {
+  display: grid;
+  gap: 2px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 30px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  font-size: 12.5px;
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.nav-item .icon {
+  width: 15px;
+  height: 15px;
+  color: var(--text-dim);
+}
+
+.nav-item .count {
+  margin-left: auto;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.nav-item:hover {
+  background: var(--bg-hover);
+}
+
+/* Where you are in the library is a place, not a state to act on: it takes
+   the raised selection the segmented controls use, and leaves Signal Blue to
+   the filters that change what the list shows. */
+.nav-item.active {
+  background: var(--bg-hover);
+}
+
+.nav-item.active .icon {
+  color: var(--text);
+}
+
+.facet {
+  padding: 14px 0 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.facet:last-child {
+  border-bottom: none;
+}
+
+.facet-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+  margin-bottom: 10px;
+}
+
+.facet-head .label {
+  flex: 1;
+}
+
+.facet-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+/* ------------------------------------------------------------- key wheel */
+.wheel {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+
+.wheel-svg {
+  display: block;
+  width: 100%;
+  max-width: 236px;
+  height: auto;
+  overflow: visible;
+  font-family: inherit;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.wheel-well {
+  fill: var(--bg);
+}
+
+.seg {
+  cursor: pointer;
+  outline: none;
+}
+
+/* Each segment is its key's Camelot colour; how strongly it shows is the
+   key's share of the library (KeyWheel.alpha), full strength when selected. */
+.seg-fill {
+  fill: var(--c);
+  fill-opacity: var(--d);
+  stroke: var(--bg-raised);
+  stroke-width: 2;
+  transition: fill-opacity 0.15s ease;
+}
+
+.seg:not(.on):hover .seg-fill {
+  fill-opacity: calc(var(--d) + 0.1);
+}
+
+/* The key's own colour at full strength along the outer edge: the swatch
+   that matches its dots in the map, whatever the body's strength. */
+.seg-band {
+  fill: var(--c);
+  pointer-events: none;
+}
+
+.seg-label {
+  fill: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+}
+
+.seg.minor .seg-label {
+  font-size: 10.5px;
+  font-weight: 550;
+}
+
+/* Set where the key colour under the label is strong enough that dark ink
+   out-reads the window's own (measured per segment, per theme). */
+.seg.dark-ink .seg-label {
+  fill: var(--on-key);
+}
+
+.seg.empty .seg-label {
+  fill: var(--text-dim);
+  font-weight: 450;
+}
+
+.seg.on .seg-label {
+  font-weight: 700;
+}
+
+.seg-overlays {
+  pointer-events: none;
+}
+
+.seg-ring {
+  fill: none;
+  stroke: var(--text-dim);
+  stroke-width: 1.5;
+}
+
+.seg-ring.focus {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+/* On a selected segment's full key colour the blue ring loses its edge
+   against 10B and 11B; the dark key ink holds on every colour. */
+.seg-ring.focus.on {
+  stroke: var(--on-key);
+}
+
+/* The first-run wheel draws every key faintly in its colour, nothing to pick. */
+.wheel.preview .seg {
+  cursor: default;
+}
+
+.seg-mark {
+  fill: var(--bg-raised);
+  stroke: var(--accent);
+  stroke-width: 1.4;
+}
+
+/* The project key's dot keeps a ring of the rail colour, so it still reads
+   on a selected segment at full key colour, the blue 10B and 11B included. */
+.seg-mark.home {
+  fill: var(--accent);
+  stroke: var(--bg-raised);
+  stroke-width: 1.2;
+}
+
+.wheel-hub {
+  fill: var(--bg-raised);
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.hub-title {
+  fill: var(--text);
+  font-size: 13px;
+  font-weight: 650;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.hub-swatch {
+  stroke: var(--key-rim);
+  stroke-width: 1;
+}
+
+.hub-code {
+  fill: var(--text-dim);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.hub-sub {
+  fill: var(--text-dim);
+  font-size: 11px;
+  text-anchor: middle;
+  dominant-baseline: central;
+  font-variant-numeric: tabular-nums;
+}
+
+.wheel-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+/* -------------------------------------------------------------------- bpm */
+.bpm {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+
+/* The thumbs' centres travel 7px inside each end of the slider, so the
+   histogram and the range rail sit 7px in to share that axis. */
+.bpm-plot {
+  position: relative;
+  width: 100%;
+  height: 66px;
+}
+
+.bpm-axis {
+  position: absolute;
+  inset: 0 7px;
+  pointer-events: none;
+}
+
+.bpm-hist {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 34px;
+}
+
+.bpm-hist rect {
+  fill: var(--hist);
+  transition: fill 0.12s ease;
+}
+
+.bpm-hist rect.lit {
+  fill: var(--hist-lit);
+}
+
+.bpm-project {
+  position: absolute;
+  top: -4px;
+  width: 2px;
+  height: 52px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+.bpm-tick {
+  position: absolute;
+  top: 52px;
+  transform: translateX(-50%);
+  font-size: 10.5px;
+  line-height: 1;
+  color: var(--text-dim);
+}
+
+.bpm-rail {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 44px;
+  height: 2px;
+  border-radius: 99px;
+  background: var(--border);
+}
+
+.bpm-span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 99px;
+  background: var(--hist-lit);
+}
+
+.bpm-span.active {
+  background: var(--accent);
+}
+
+.bpm-span.ghost {
+  background: var(--accent);
+  opacity: 0.35;
+}
+
+.bpm-thumb {
+  position: absolute;
+  left: 0;
+  top: 38px;
+  width: 100%;
+  height: 14px;
+  margin: 0;
+  background: transparent;
+  -webkit-appearance: none;
+  appearance: none;
+  pointer-events: none;
+  outline: none;
+}
+
+.bpm-thumb::-webkit-slider-runnable-track {
+  height: 14px;
+  background: transparent;
+}
+
+.bpm-thumb::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--bg-raised);
+  background: var(--text);
+  pointer-events: auto;
+  cursor: ew-resize;
+}
+
+.bpm-thumb::-moz-range-track {
+  background: transparent;
+}
+
+.bpm-thumb::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--bg-raised);
+  background: var(--text);
+  pointer-events: auto;
+  cursor: ew-resize;
+}
+
+.bpm-thumb:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.bpm-thumb:focus-visible::-moz-range-thumb {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.bpm-fields {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+/* -------------------------------------------------------- instrument list */
+.facet-list,
+.facet-sub {
+  list-style: none;
+}
+
+.facet-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+}
+
+.facet-sub .facet-row {
+  grid-template-columns: 18px 18px minmax(0, 1fr) auto;
+}
+
+.facet-sub .facet-row::before {
+  content: '';
+}
+
+.disclose {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.disclose .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.disclose:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+.check {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 100%;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.check input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+.check-box {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--bg);
+  color: transparent;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.check-box .icon {
+  width: 12px;
+  height: 12px;
+  stroke-width: 2;
+}
+
+.check:hover .check-box {
+  border-color: var(--text-dim);
+}
+
+.check input:checked + .check-box,
+.check input:indeterminate + .check-box {
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
+  color: var(--on-accent);
+}
+
+.check input:focus-visible + .check-box {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.check-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.facet-row .count {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.facet-row.zero .check-label {
+  color: var(--text-dim);
+}
+
+/* ------------------------------------------------------------------- tags */
+.tag-group + .tag-group {
+  margin-top: 12px;
+}
+
+.tag-group-label {
+  margin-bottom: 7px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.facet-hint {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-dim);
+  text-wrap: pretty;
+}
+
+/* ------------------------------------------------------------------ main */
+.main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.listbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-height: 48px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.listbar .seg-control {
+  --seg-well: var(--bg-raised);
+}
+
+/* A narrow list keeps type, count and sort on one line and gives the filter
+   tokens a line of their own, instead of letting each group wrap in turn. */
+.main.compact .listbar-end {
+  order: 2;
+}
+
+.main.compact .tokens {
+  order: 3;
+  flex-basis: 100%;
+}
+
+.main.compact .sort .select {
+  width: 150px;
+}
+
+.tokens {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.tokens.center {
+  justify-content: center;
+}
+
+.token {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 6px 0 10px;
+  border: 1px solid var(--accent);
+  border-radius: 99px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.token .icon {
+  width: 12px;
+  height: 12px;
+}
+
+/* What kind of filter a token is (a tag, the search), ahead of its label. */
+.token .token-kind {
+  margin-left: -2px;
+  opacity: 0.8;
+}
+
+.token-count {
+  font-weight: 500;
+  opacity: 0.8;
+}
+
+.cleared-note {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.token:hover {
+  background: var(--accent-soft-hover);
+}
+
+.listbar-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.result-count {
+  font-size: 12px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.sort .select {
+  width: 172px;
+}
+
+/* List or map: a view of the same results, so it chooses neutrally. */
+.view-switch button {
+  gap: 5px;
+  padding: 0 9px;
+}
+
+.view-switch .icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* ----------------------------------------------------------------- table */
+.table-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--bg);
+  /* The list holds its place during a scan itself (see the `sorted` watcher);
+     the browser's own anchoring would correct the same shift twice. */
+  overflow-anchor: none;
+}
+
+/* -------------------------------------------------------------------- map
+   The catalog as zoomable bubbles (CatalogMap.vue). The canvas draws the
+   collection; everything here is the chrome laid over it, which takes the
+   pointer only where it has something to press. */
+.map {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.map-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.map-canvas:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.map-crumbs {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: 230px;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+  pointer-events: none;
+}
+
+.map-crumb {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 220px;
+  height: 24px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 24px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: auto;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.map-crumb:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.map-crumb:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+
+.map-crumb.here {
+  flex-shrink: 0;
+  color: var(--text);
+  font-weight: 600;
+  cursor: default;
+}
+
+.map-crumb.here:hover {
+  background: none;
+}
+
+.map-crumb-sep {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--icon-dim);
+}
+
+.map-tools {
+  position: absolute;
+  top: 10px;
+  right: 14px;
+  display: flex;
+  gap: 6px;
+}
+
+.map-hint {
+  position: absolute;
+  left: 16px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+  pointer-events: none;
+}
+
+.map-hint-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* A key pair ([ ]) reads as one control. */
+.map-hint-keys kbd + kbd {
+  margin-left: -3px;
+}
+
+/* The readout under the pointer: the tip's own recipe, built for two lines. */
+.map-tip {
+  position: absolute;
+  z-index: 5;
+  display: grid;
+  gap: 2px;
+  max-width: 300px;
+  padding: 6px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.map-tip.left {
+  transform: translateX(-100%);
+}
+
+.map-tip-title {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.map-tip-title.mono {
+  font-weight: 550;
+}
+
+.map-tip-facts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-dim);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* A key's Camelot colour as a mark beside its name: rows, dock, readouts. */
+.key-dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--key-rim);
+  border-radius: 50%;
+  background: var(--key);
+}
+
+.c-key .key-dot,
+.dock-key .key-dot {
+  margin-right: 6px;
+  vertical-align: 0;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.col-grip { width: 26px; }
+.col-fav { width: 30px; }
+.col-wave { width: var(--wave-col, 150px); }
+.col-type { width: 92px; }
+.col-instrument { width: 128px; }
+.col-key { width: 106px; }
+.col-bpm { width: 58px; }
+.col-duration { width: 72px; }
+.col-tags { width: 168px; }
+
+th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 32px;
+  padding: 0;
+  background: var(--bg);
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.th-btn,
+.th-text {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  background: none;
+  border: none;
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-dim);
+  user-select: none;
+}
+
+.th-btn {
+  cursor: pointer;
+}
+
+.th-btn:hover {
+  color: var(--text);
+}
+
+th.num .th-btn,
+th.num .th-text {
+  justify-content: flex-end;
+}
+
+.th-btn .arrow {
+  width: 12px;
+  height: 12px;
+  color: var(--accent);
+}
+
+/* The row pitch is fixed because the virtualizer measures in whole rows:
+   every cell is nowrap, so nothing here can grow a row taller than --row-h. */
+tbody tr.row {
+  height: var(--row-h);
+}
+
+td {
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+td.num {
+  text-align: right;
+}
+
+/* Pills and chips are cut at the cell edge, not trailed by an ellipsis:
+   a "…" after a pill reads as a stray glyph, not as more content. */
+td.c-type,
+td.c-tags {
+  text-overflow: clip;
+}
+
+td.c-tags {
+  padding-right: 14px;
+}
+
+tbody tr.row {
+  cursor: default;
+}
+
+tbody tr.row:hover {
+  background: var(--bg-hover);
+}
+
+tbody tr.row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+tbody tr.row.selected {
+  background: var(--accent-soft);
+}
+
+/* A tint step, not `filter: brightness()`: brightening the row brightened its
+   text too, which read as hover in dark mode and as washed-out in light. */
+tbody tr.row.selected:hover {
+  background: var(--accent-soft-hover);
+}
+
+/* The two spacers stand in for the rows above and below the rendered window,
+   so the scrollbar reflects the whole result set, not just what is in the DOM. */
+tbody tr.spacer td {
+  padding: 0;
+  border: none;
+}
+
+/* The grip column is narrow on purpose: on macOS a native view is parked over
+   this cell to run the real drag, and the smaller that view is, the less of
+   the row it can shadow. */
+td.c-grip,
+th.c-grip {
+  padding-left: 10px;
+  padding-right: 0;
+}
+
+td.c-fav,
+th.c-fav {
+  padding: 0 0 0 4px;
+}
+
+.grip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 20px;
+  color: var(--icon-dim);
+  opacity: 0;
+  cursor: grab;
+  transition: opacity 0.12s ease, color 0.12s ease;
+}
+
+.grip svg {
+  width: 9px;
+  height: 15px;
+}
+
+tbody tr.row:hover .grip,
+tbody tr.row.selected .grip {
+  opacity: 1;
+}
+
+tbody tr.row:hover .grip {
+  color: var(--text-dim);
+}
+
+.fav-btn {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--icon-dim);
+  cursor: pointer;
+  transition: opacity 0.12s ease, color 0.12s ease;
+}
+
+.fav-btn .icon {
+  width: 15px;
+  height: 15px;
+}
+
+tbody .fav-btn {
+  opacity: 0;
+}
+
+tbody tr.row:hover .fav-btn,
+tbody tr.row.selected .fav-btn,
+.fav-btn.on {
+  opacity: 1;
+}
+
+.fav-btn:hover,
+.fav-btn.on {
+  color: var(--text);
+}
+
+/* A long name is cut in the middle: the head gives way with an ellipsis, the
+   tail -- take, tempo, key, extension -- always shows. */
+.file-name,
+.dock-name {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.name-head {
+  min-width: 2ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.name-tail {
+  flex: none;
+}
+
+.playing-mark {
+  width: 10px;
+  height: 10px;
+  margin-right: 5px;
+  color: var(--accent);
+}
+
+.row-wave {
+  position: relative;
+  display: block;
+  height: 22px;
+  color: var(--wave-idle);
+}
+
+.row-wave svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.row-wave path {
+  fill: currentColor;
+}
+
+.row-wave .played {
+  color: var(--wave-played);
+  clip-path: inset(0 calc(100% - var(--p, 0%)) 0 0);
+}
+
+.cell-text {
+  vertical-align: middle;
+}
+
+.tag {
+  display: inline-block;
+  padding: 1.5px 8px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.tag.loop {
+  background: var(--green-soft);
+  color: var(--green-text);
+}
+
+.tag.oneshot {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.tag.ai {
+  background: var(--amber-soft);
+  color: var(--amber-text);
+  margin-left: 6px;
+}
+
+.shift {
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent-text);
+}
+
+.tchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  color: var(--text-dim);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.tchip.own {
+  border-color: transparent;
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+/* Marked by one Backspace; a second one removes it. */
+.tchip.own.armed {
+  border-color: var(--red);
+  color: var(--red);
+}
+
+.tchip.mini {
+  height: 18px;
+  padding: 0 7px;
+  font-size: 11px;
+}
+
+/* In a row, a tag is a shortcut to its filter. Two fit the column; a long
+   one is cut inside its own pill, never by the cell edge. The first gets the
+   most room: the producer's own tags come first, and they are the names
+   least recoverable from anywhere else. */
+.c-tags .tchip {
+  display: inline-block;
+  max-width: 48px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  line-height: 16px;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.12s ease, color 0.12s ease;
+}
+
+.c-tags .tchip:first-child {
+  max-width: 72px;
+}
+
+.c-tags .tchip.own {
+  background: var(--bg-hover);
+}
+
+.c-tags .tchip:hover {
+  color: var(--text);
+  border-color: var(--text-dim);
+}
+
+.c-tags .tchip.active {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.c-tags .tchip + .tchip {
+  margin-left: 4px;
+}
+
+.tag-more {
+  margin-left: 5px;
+  font-size: 11px;
+  color: var(--text-dim);
+  vertical-align: middle;
+}
+
+.empty {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  min-height: 200px;
+  color: var(--text-dim);
+}
+
+.empty-state {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  max-width: 400px;
+  padding: 32px 16px;
+  text-align: center;
+}
+
+.empty-state h2 {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--text);
+  text-wrap: balance;
+}
+
+.empty-state p {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+  text-wrap: pretty;
+}
+
+.empty-state p.dim,
+.empty-state .empty-meta {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.empty-state .btn {
+  margin-top: 4px;
+}
+
+.empty-icon {
+  width: 24px;
+  height: 24px;
+  color: var(--text-dim);
+}
+
+.empty-wave {
+  width: 48px;
+  height: 24px;
+  margin-bottom: 4px;
+  color: var(--text-dim);
+}
+
+.onboard {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.empty-state.first-run {
+  max-width: 440px;
+}
+
+.onboard-wheel {
+  width: 184px;
+  margin-bottom: 10px;
+}
+
+/* ------------------------------------------------------------------ dock */
+/* One column that can shrink: nothing in the dock -- a long name, an error,
+   a path -- may widen it past the window. */
+.dock {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 9px 14px 10px;
+  background: var(--bg-raised);
+  border-top: 1px solid var(--border);
+}
+
+/* As tall as its buttons whether or not they are there: "No sample selected"
+   and a full head take the same height, so picking a sample moves nothing. */
+.dock-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 31px;
+}
+
+.dock-fav {
+  margin-left: -4px;
+}
+
+/* The one name on screen that is not a row: a step heavier than the list's,
+   and the first thing in the head to give up width -- but never below the
+   tail that identifies it. */
+.dock-name {
+  flex: 0 1 auto;
+  max-width: 420px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.dock-name.dim {
+  font-weight: 400;
+}
+
+.dock-facts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.dock-facts .sep {
+  color: var(--sep);
+}
+
+.dock-code {
+  margin-left: 5px;
+  font-weight: 600;
+}
+
+.sync-chip {
+  flex: none;
+  padding: 2px 9px;
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sync-chip.on {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.dock-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex: none;
+}
+
+.dock-hint {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+/* The dock's grip is a labelled target, not a hover-revealed one: it is the
+   place people learn the gesture before they find the one on the row. */
+.dock-grip {
+  width: auto;
+  height: auto;
+  gap: 7px;
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text-dim);
+  font-size: 12.5px;
+  font-weight: 550;
+  line-height: 1.2; /* the button recipe's, so it stands exactly as tall as Reveal */
+  opacity: 1;
+  white-space: nowrap;
+}
+
+.dock-grip:hover {
+  color: var(--text);
+  border-color: var(--text-dim);
+}
+
+.dock-grip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.dock-transport {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.wave-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+.wave {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  cursor: text; /* an I-beam reads as "scrub here", the way a DAW ruler does */
+  touch-action: none;
+}
+
+/* Over the flat line a failed decode leaves: one line of Alert Red, cut to
+   fit, and the button that moves on. */
+.wave-msg {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 4px 0 10px;
+  background: var(--bg-raised);
+  font-size: 12.5px;
+}
+
+.wave-msg-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--red);
+}
+
+.wave-msg .btn {
+  flex: none;
+}
+
+.time {
+  font-size: 12px;
+  white-space: nowrap;
+  min-width: 132px;
+  text-align: right;
+}
+
+.dock-transport .toggle {
+  flex: none;
+}
+
+.volume {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+
+/* A level, not a state: neutral, so the blue in the dock is the playhead
+   and the sync it reports. */
+.volume input {
+  width: 84px;
+  accent-color: var(--text-dim);
+  cursor: pointer;
+}
+
+.dock-tags {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 24px;
+}
+
+.dock-tags-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--text-dim);
+}
+
+.tag-editor {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.tchip-x {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  margin-right: -3px;
+  border: none;
+  border-radius: 99px;
+  background: none;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.tchip-x .icon {
+  width: 11px;
+  height: 11px;
+}
+
+.tchip-x:hover {
+  color: var(--text);
+  background: var(--border);
+}
+
+.tag-input {
+  flex: none;
+  width: 132px;
+  height: 22px;
+  padding: 0 10px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 99px;
+  background: none;
+  font-size: 12px;
+  outline: none;
+}
+
+.tag-input::placeholder {
+  color: var(--text-dim);
+  opacity: 1;
+}
+
+.tag-input:focus {
+  border-style: solid;
+  border-color: var(--accent);
+}
+
+/* The suggestions open on typing; WebKit's own dropdown arrow is a browser
+   glyph in a pill that has no room or use for it. */
+.tag-input::-webkit-calendar-picker-indicator,
+.tag-input::-webkit-list-button {
+  display: none !important;
+}
+
+.dock-path {
+  flex: 0 1 auto;
+  max-width: 42%;
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+/* ------------------------------------------------------------ status bar */
+.statusbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 30px;
+  padding: 0 10px 0 14px;
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.status-scan {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.status-demo {
+  color: var(--amber-text);
+}
+
+/* The hints are also the door to the whole keyboard map. */
+.hints {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 22px;
+  margin-left: auto;
+  padding: 0 7px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-dim);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.hints:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+.hints:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.hint-keys,
+.hint-more {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hint-more .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.hints kbd + kbd {
+  margin-left: -1px;
+}
+
+.log-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  margin-left: auto;
+  padding: 0 7px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-dim);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.hints + .log-btn {
+  margin-left: 6px;
+}
+
+.log-btn .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.log-btn:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+.badge {
+  padding: 0 5px;
+  border: 1px solid var(--red);
+  border-radius: 99px;
+  color: var(--red);
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 14px;
+}
+
+.log {
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+}
+
+.log-body {
+  max-height: 140px;
+  overflow: auto;
+  padding: 8px 14px;
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+/* --------------------------------------------------------------- popover */
+.popover {
+  position: fixed;
+  z-index: 50;
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+}
+
+.pop-head h2 {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.pop-head p {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-dim);
+  text-wrap: pretty;
+}
+
+.pop-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.folder-list {
+  list-style: none;
+  display: grid;
+  gap: 2px;
+  max-height: 300px;
+  overflow: auto;
+  margin: 0 -6px;
+}
+
+/* A hairline under the list gives a long one an edge to scroll beneath,
+   so a row cut by it reads as "more below", not as a broken row. */
+.folder-list + .pop-foot {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+/* -------------------------------------------------------------------- tip */
+.tip {
+  position: fixed;
+  z-index: 80;
+  max-width: 260px;
+  padding: 6px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+  text-wrap: pretty;
+  pointer-events: none;
+}
+
+.folder-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 6px;
+  border-radius: 8px;
+}
+
+.folder-item:hover {
+  background: var(--bg-hover);
+}
+
+.folder-main {
+  display: grid;
+  min-width: 0;
+}
+
+.folder-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-path {
+  font-size: 11px;
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+
+.folder-item .count {
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.folder-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.folder-confirm {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-dim);
+  text-wrap: pretty;
+}
+
+.folder-confirm strong {
+  display: block;
+  margin-bottom: 2px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.confirm-actions {
+  grid-column: 1 / -1;
+  justify-self: end;
+}
+
+/* ------------------------------------------------------------ keyboard map */
+.keymap {
+  display: grid;
+  gap: 1px;
+}
+
+.keymap > div {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 24px;
+  font-size: 12.5px;
+}
+
+.keymap dt {
+  display: flex;
+  gap: 3px;
+}
+
+.keymap .off {
+  opacity: 0.45;
+}
+
+.keymap-toggle {
+  align-items: flex-start;
+  height: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.keymap-toggle .check-box {
+  margin-top: 2px;
+}
+
+.keymap-toggle .check-label {
+  white-space: normal;
+}
+
+.keymap-note {
+  display: block;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+/* -------------------------------------------------------------- drop zone */
+.drop-zone {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  padding: 12px;
+  background: var(--bg);
+  pointer-events: none;
+}
+
+.drop-frame {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 6px;
+  border: 1.5px dashed var(--accent);
+  border-radius: 10px;
+  text-align: center;
+}
+
+.drop-icon {
+  width: 24px;
+  height: 24px;
+  margin-bottom: 4px;
+  color: var(--accent-text);
+}
+
+.drop-title {
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.drop-sub {
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+
+.radio-list {
+  display: grid;
+  gap: 2px;
+  border: none;
+  margin: 0 -6px;
+}
+
+.radio-list label {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.radio-list label:hover:not(.disabled) {
+  background: var(--bg-hover);
+}
+
+.radio-list label.disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.radio-list input {
+  accent-color: var(--accent-solid);
+  margin: 0;
+}
+
+.radio-list .count {
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.dest {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.dest-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+
+/* ----------------------------------------------------------------- motion */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+  }
+
+  .progress.indeterminate .fill {
+    animation: none;
+    transform: none;
+    opacity: 0.35;
+  }
+}
+
+/* -------------------------------------------------------- narrow windows
+   The window opens at 1280 and can shrink to 960. Words give way to icons
+   (their names stay for screen readers), then the list sheds the columns
+   whose facts the dock repeats. */
+@media (max-width: 1240px) {
+  .brand-name,
+  .toggle-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .toggle-short {
+    display: inline;
+  }
+}
+
+/* Short windows (640 tall, beside a DAW): every pixel the chrome gives back
+   is list. The dock tightens and its scrub waveform drops to 36px, the wheel
+   shrinks so the BPM ruler shows without scrolling the rail. */
+@media (max-height: 720px) {
+  .dock {
+    gap: 6px;
+    padding: 7px 14px 8px;
+  }
+
+  .wave {
+    height: 36px;
+  }
+
+  .strip {
+    min-height: 36px;
+    padding: 4px 14px;
+  }
+
+  .wheel-svg {
+    max-width: 196px;
+  }
+
+  .facet {
+    padding: 12px 0 14px;
+  }
+}
+
+@media (max-width: 1080px) {
+  .top-actions .btn-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .top-actions .btn {
+    padding: 7px 9px;
+  }
+
+  .project-label {
+    display: none;
+  }
+
+  .view-switch-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  /* The dock keeps instrument, key and tempo: the list has just dropped its
+     instrument column and is about to drop tags. */
+  .dock-facts .fact-extra,
+  .hint-keys {
+    display: none;
+  }
+}

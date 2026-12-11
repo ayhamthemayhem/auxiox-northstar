@@ -1,0 +1,42 @@
+# .gitignore
+
+# PyInstaller-generated files
+dist/
+build/
+*.log
+
+# Frontend
+frontend/node_modules/
+src/northstar/ui/
+
+# Python-specific ignores
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.pyd
+venv/
+.venv/
+.env
+.env.local
+
+# Smoke-test audio (scripts/smoke_samples.py)
+smoke-samples/
+
+# Local design and agent tooling (Impeccable, Claude Code). Kept on the
+# developer's machine, not part of the app.
+.claude/
+.impeccable/
+
+# IDE/Editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS-generated files
+.DS_Store
+Thumbs.db
+
+# Local development artifacts
+*.local
+*.bak

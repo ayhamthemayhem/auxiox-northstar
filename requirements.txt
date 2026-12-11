@@ -1,0 +1,13 @@
+ai-edge-litert
+altgraph
+essentia
+macholib
+numpy==1.26.4; python_version < "3.14"
+numpy>=2.3; python_version >= "3.14"
+packaging
+pyinstaller
+pyinstaller-hooks-contrib
+pywebview
+PyYAML
+setuptools
+six
