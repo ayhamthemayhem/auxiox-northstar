@@ -5,6 +5,8 @@ library — BPM, key, instrument, loop or one-shot — and gives you a fast,
 studio-calm place to browse, audition and organize them. It runs entirely on
 your computer: no account, no subscription, no upload.
 
+**Site:** [auxiox.com/apps/northstar](https://auxiox.com/apps/northstar): what it does, the install steps and the download.
+
 [![Build](https://github.com/ayhamthemayhem/auxiox-northstar/actions/workflows/build.yml/badge.svg)](https://github.com/ayhamthemayhem/auxiox-northstar/actions/workflows/build.yml)
 [![Latest release](https://img.shields.io/github/v/release/ayhamthemayhem/auxiox-northstar)](https://github.com/ayhamthemayhem/auxiox-northstar/releases/latest)
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
@@ -158,4 +160,4 @@ from Essentia, which the app is built on. Other components and the bundled
 YAMNet model (Apache 2.0) are listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-Auxiox Northstar is part of Auxiox, a family of audio tools.
+Auxiox Northstar is part of [Auxiox](https://auxiox.com), a family of audio tools.
