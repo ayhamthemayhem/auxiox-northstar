@@ -16,7 +16,7 @@ import shutil
 import threading
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
-from northstar import ai_classifier, classifier
+from northstar import ai_classifier, classifier, dupes
 from northstar.audio_metadata import AudioMetaData
 
 AUDIO_EXTENSIONS = ('.wav', '.flac', '.mp3', '.aiff', '.aif')
@@ -79,6 +79,9 @@ def analyze_audio_file(file_path, input_root=""):
 
     audio = es.MonoLoader(filename=file_path)()
     duration = len(audio) / 44100.0  # MonoLoader resamples to 44.1 kHz
+    # Read here, while the file is at hand: how duplicates are recognized.
+    fingerprints = {'fh': dupes.file_hash(file_path), 'ah': dupes.audio_hash(audio),
+                    'fv': dupes.FINGERPRINT_VERSION}
 
     try:
         class_path = os.path.relpath(file_path, input_root) if input_root else file_path
@@ -159,6 +162,7 @@ def analyze_audio_file(file_path, input_root=""):
         tags=classifier.descriptor_tags(
             os.path.join(os.path.basename(os.path.normpath(input_root)), class_path)
             if input_root else class_path),
+        fingerprints=fingerprints,
     )
 
 
@@ -235,6 +239,34 @@ class FileProcessor:
 
                 self.analysis_data.append(metadata)
                 table_callback(metadata)
+
+    def fingerprint_files(self, files, result_callback, log_callback):
+        """
+        Fingerprint samples analyzed before the app kept fingerprints,
+        without analyzing them again: a read and a decode per file, no
+        tempo or key work.
+
+        Args:
+            files (list): Full paths.
+            result_callback (callable): Receives {'path', 'fh', 'ah', 'fv'}.
+            log_callback (callable): Receives an error string per failure.
+        """
+        self.cancel_event.clear()
+        max_workers = max(1, (os.cpu_count() or 2) - 1)
+        with ProcessPoolExecutor(max_workers=max_workers) as executor:
+            futures = {executor.submit(dupes.fingerprint_file, path): path for path in files}
+            for future in as_completed(futures):
+                if self.cancel_event.is_set():
+                    for pending in futures:
+                        pending.cancel()
+                    break
+                path = futures[future]
+                try:
+                    result = future.result()
+                except Exception as e:
+                    log_callback(f"Could not check {os.path.basename(path)} for duplicates: {e}")
+                    continue
+                result_callback(result)
 
     def _output_dir_for(self, metadata):
         """

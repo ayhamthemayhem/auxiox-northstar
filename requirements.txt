@@ -1,5 +1,6 @@
 ai-edge-litert
 altgraph
+certifi
 essentia
 macholib
 numpy==1.26.4; python_version < "3.14"

@@ -18,7 +18,7 @@ Auxiox Northstar analyzes audio samples in a folder and reports BPM, key, instru
 
 ## Positioning
 
-Free, local, no lock-in: it runs entirely on your machine against your own files — no subscription, no cloud upload, no proprietary library format — unlike commercial sample managers.
+Free, local, no lock-in: it runs entirely on your machine against your own files — no subscription, no cloud upload, no proprietary library format — unlike commercial sample managers. The one exception is Identify, a song lookup for clearing a sample: it is never automatic, it runs for one sample when the user presses Look up, and it sends only a short mono clip, with the user's own AudD token. Any feature that goes online follows the same rule: opt-in, one action at a time, and saying exactly what leaves the machine.
 
 ## Brand Personality
 

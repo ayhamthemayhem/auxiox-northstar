@@ -29,6 +29,8 @@ export const samples = shallowRef([])
 export const favorites = shallowRef(new Set())
 /** id -> the producer's own tags, in the order they were added. */
 export const customTags = shallowRef(new Map())
+/** id -> the last song lookup for it (identify.py), match or not. */
+export const identified = shallowRef(new Map())
 export const folders = shallowRef([])
 
 let index = new Map() // id -> position in samples.value
@@ -63,6 +65,10 @@ function enrich(row) {
     peaks: row.peaks || '',
     autoTags: row.auto_tags || NONE,
     added: row.added || 0,
+    // Fingerprints (dupes.py): equal `ah` is the same sample, equal `fh`
+    // also the same file. Absent on samples not checked yet.
+    fh: row.fh || null,
+    ah: row.ah || null,
     text: `${row.file} ${row.path} ${instrument} ${family}`.toLowerCase(),
   })
 }
@@ -77,6 +83,7 @@ export function setLibrary(snapshot) {
   reindex()
   favorites.value = new Set(snapshot.favorites || [])
   customTags.value = new Map(Object.entries(snapshot.tags || {}))
+  identified.value = new Map(Object.entries(snapshot.identified || {}))
   folders.value = snapshot.folders || []
 }
 
@@ -107,6 +114,9 @@ export function removeIds(ids) {
   if ([...gone].some((id) => tags.has(id))) {
     customTags.value = new Map([...tags].filter(([id]) => !gone.has(id)))
   }
+  if ([...gone].some((id) => identified.value.has(id))) {
+    identified.value = new Map([...identified.value].filter(([id]) => !gone.has(id)))
+  }
 }
 
 export function sampleById(id) {
@@ -126,6 +136,18 @@ export function setFavorite(ids, on) {
   const next = new Set(favorites.value)
   for (const id of ids) on ? next.add(id) : next.delete(id)
   favorites.value = next
+}
+
+/** Apply { id: lookup } as returned by the backend; null forgets one. */
+export function applyIdentified(changed) {
+  const entries = Object.entries(changed || {})
+  if (!entries.length) return
+  const next = new Map(identified.value)
+  for (const [id, result] of entries) {
+    if (result) next.set(id, result)
+    else next.delete(id)
+  }
+  identified.value = next
 }
 
 /** Apply { id: [tags] } as returned by the backend. */
@@ -176,6 +198,108 @@ export const families = computed(() => {
     }))
 })
 
+/* ------------------------------------------------------------- duplicates */
+
+/**
+ * Samples that are the same sample, in groups: identical files, or the same
+ * audio in another wrapper (a FLAC of a WAV). Exact matches only -- the same
+ * rule the backend checks again before it moves anything (dupes.py).
+ *
+ *  list      the groups, each { key, kind: 'file' | 'audio', members }
+ *  of        sample id -> its group
+ *  copies    how many files the library could do without
+ *  unchecked samples analyzed before the app took fingerprints
+ */
+export const dupes = computed(() => {
+  const byAudio = new Map()
+  let unchecked = 0
+  for (const s of samples.value) {
+    const print = s.ah || s.fh
+    if (!print) {
+      unchecked++
+      continue
+    }
+    const members = byAudio.get(print)
+    if (members) members.push(s)
+    else byAudio.set(print, [s])
+  }
+  const list = []
+  const of = new Map()
+  let copies = 0
+  for (const members of byAudio.values()) {
+    if (members.length < 2) continue
+    // The smallest path names the group, so its key survives a rescan.
+    let key = members[0].id
+    for (const m of members) if (m.id < key) key = m.id
+    const group = { key, kind: members.every((m) => m.fh === members[0].fh) ? 'file' : 'audio', members }
+    list.push(group)
+    for (const m of members) of.set(m.id, group)
+    copies += members.length - 1
+  }
+  return { list, of, copies, unchecked }
+})
+
+/** group key -> the id the producer chose to keep, overriding keeperOf. */
+export const keepers = shallowRef(new Map())
+
+export function chooseKeeper(group, id) {
+  const next = new Map(keepers.value)
+  next.set(group.key, id)
+  keepers.value = next
+}
+
+// "Loop copy.wav", "Loop copy 2.wav", "Kick (1).wav": names a file manager
+// gives a duplicate, which are never the one to keep.
+const COPY_NAME = /(?:[\s_-]copy(?:[\s_-]?\d+)?|\s\(\d+\))$/i
+
+function stem(file) {
+  const dot = file.lastIndexOf('.')
+  return dot > 0 ? file.slice(0, dot) : file
+}
+
+/**
+ * The copy to keep: the producer's choice, else the one that looks like the
+ * original. In order: not named like a copy; carrying the producer's own
+ * work (a favorite, tags, a song lookup); in the library folder added first;
+ * the shortest path; the one added first.
+ */
+export function keeperOf(group) {
+  const chosen = keepers.value.get(group.key)
+  if (chosen && group.members.some((m) => m.id === chosen)) return group.members.find((m) => m.id === chosen)
+  const roots = folders.value
+  const rootRank = (s) => {
+    const i = roots.findIndex((f) => s.id.startsWith(f))
+    return i === -1 ? roots.length : i
+  }
+  const touched = (s) =>
+    favorites.value.has(s.id) || Boolean(customTags.value.get(s.id)?.length) || identified.value.has(s.id)
+  const rank = (s) => [COPY_NAME.test(stem(s.file)) ? 1 : 0, touched(s) ? 0 : 1, rootRank(s), s.id.split('/').length, s.added]
+  let best = group.members[0]
+  let bestRank = rank(best)
+  for (const m of group.members.slice(1)) {
+    const r = rank(m)
+    for (let i = 0; i < r.length; i++) {
+      if (r[i] === bestRank[i]) continue
+      if (r[i] < bestRank[i]) {
+        best = m
+        bestRank = r
+      }
+      break
+    }
+  }
+  return best
+}
+
+/** Groups opened in the list, by key. */
+export const expanded = shallowRef(new Set())
+
+export function toggleExpanded(group) {
+  const next = new Set(expanded.value)
+  if (next.has(group.key)) next.delete(group.key)
+  else next.add(group.key)
+  expanded.value = next
+}
+
 /* ---------------------------------------------------------------- filters */
 
 export const BPM_MIN = 50
@@ -184,7 +308,7 @@ export const BPM_STEP = 2
 export const BPM_BINS = (BPM_MAX - BPM_MIN) / BPM_STEP
 
 export const filters = reactive({
-  scope: 'all', // 'all' | 'favorites'
+  scope: 'all', // 'all' | 'favorites' | 'duplicates'
   type: 'all', // 'all' | 'Loop' | 'One-Shot'
   keys: [], // key ids, and 'none' for samples without a key
   bpmMin: null,
@@ -208,6 +332,7 @@ export const view = reactive({
   sortKey: 'added',
   sortDir: -1,
   seed: 1, // the shuffle order; a new seed is a new shuffle
+  fold: true, // copies of a sample sit folded under one row
 })
 
 export function clearFilters() {
@@ -245,6 +370,7 @@ const BIT = { scope: 1, type: 2, key: 4, bpm: 8, inst: 16, tag: 32, search: 64 }
 export const facets = computed(() => {
   const f = filters
   const fav = favorites.value
+  const dupeOf = dupes.value.of
   const keySet = f.keys.length ? new Set(f.keys) : null
   const instSet = f.instruments.length ? new Set(f.instruments) : null
   const tagSel = f.tags
@@ -265,6 +391,7 @@ export const facets = computed(() => {
     const tags = tagsOf(s)
     let mask = 0
     if (f.scope === 'favorites' && !fav.has(s.id)) mask |= BIT.scope
+    if (f.scope === 'duplicates' && !dupeOf.has(s.id)) mask |= BIT.scope
     if (f.type !== 'all' && s.type !== f.type) mask |= BIT.type
     if (keySet && !(s.kid ? keySet.has(s.kid) : keySet.has('none'))) mask |= BIT.key
     if (bpmActive && !bpmIn(s.bpm, f.bpmMin, f.bpmMax, f.halfDouble)) mask |= BIT.bpm
@@ -415,7 +542,7 @@ function hash(text, seed) {
   return (h ^ (h >>> 15)) >>> 0
 }
 
-export const sorted = computed(() => {
+const ordered = computed(() => {
   const rows = facets.value.visible.slice()
   const k = view.sortKey
   const dir = view.sortDir
@@ -452,6 +579,84 @@ export const sorted = computed(() => {
     rows.sort((a, b) => order.get(a.id) - order.get(b.id))
   }
   return rows
+})
+
+/**
+ * The list as drawn: in sort order, each group of copies at the place of
+ * its first member, as one row -- the copy kept -- with the others folded
+ * under it. An opened group lists them right below; the Duplicates view
+ * opens every group, keeper first, so a clean-up can be checked row by row,
+ * and marks even a copy shown alone (a filter hides the rest of its group).
+ *
+ *  rows    what the list shows, in order
+ *  meta    id -> { group, head, count, open } for every row of a group
+ *  hidden  ids folded away
+ */
+export const listing = computed(() => {
+  const rows = ordered.value
+  const dupeOf = dupes.value.of
+  const all = filters.scope === 'duplicates'
+  if (!dupeOf.size || (!all && !view.fold)) return { rows, meta: new Map(), hidden: new Set() }
+  const shown = new Map() // group key -> its visible members, in order
+  for (const s of rows) {
+    const g = dupeOf.get(s.id)
+    if (!g) continue
+    const list = shown.get(g.key)
+    if (list) list.push(s)
+    else shown.set(g.key, [s])
+  }
+  const out = []
+  const meta = new Map()
+  const hidden = new Set()
+  const placed = new Set()
+  for (const s of rows) {
+    const g = dupeOf.get(s.id)
+    if (!g) {
+      out.push(s)
+      continue
+    }
+    if (placed.has(g.key)) continue
+    placed.add(g.key)
+    const members = shown.get(g.key)
+    if (members.length < 2 && !all) {
+      out.push(s)
+      continue
+    }
+    const keeper = keeperOf(g)
+    const head = members.includes(keeper) ? keeper : members[0]
+    const open = all || expanded.value.has(g.key)
+    out.push(head)
+    meta.set(head.id, { group: g, head: true, count: members.length, open })
+    for (const m of members) {
+      if (m === head) continue
+      if (open) {
+        out.push(m)
+        meta.set(m.id, { group: g, head: false, count: members.length, open })
+      } else hidden.add(m.id)
+    }
+  }
+  return { rows: out, meta, hidden }
+})
+
+export const sorted = computed(() => listing.value.rows)
+
+/**
+ * What a clean-up of the Duplicates view moves to the Trash: in every group
+ * shown, each visible copy but the one kept. Filters narrow it like they
+ * narrow the list, and never change which copy is kept: searching for
+ * "Downloads" and cleaning up removes the copies in Downloads.
+ */
+export const cleanupPlan = computed(() => {
+  if (filters.scope !== 'duplicates') return []
+  const plan = new Map()
+  for (const s of listing.value.rows) {
+    const m = listing.value.meta.get(s.id)
+    if (!m) continue
+    let item = plan.get(m.group.key)
+    if (!item) plan.set(m.group.key, (item = { keep: keeperOf(m.group).id, remove: [] }))
+    if (s.id !== item.keep) item.remove.push(s.id)
+  }
+  return [...plan.values()].filter((p) => p.remove.length)
 })
 
 /* ----------------------------------------------------------------- labels */

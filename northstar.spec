@@ -32,6 +32,11 @@ a = Analysis(
         'northstar',        # Explicitly include local package
         'essentia',         # Include essentia if not auto-detected
         'ai_edge_litert',   # LiteRT runtime for the YAMNet model
+        # Imported where they are used, so named here too: the CA bundle
+        # for song lookups (the build machine's OpenSSL paths are not on
+        # other Macs), and Foundation for moving copies to the Trash.
+        'certifi',
+        'Foundation',
     ],
     hookspath=['hooks'],
     hooksconfig={},

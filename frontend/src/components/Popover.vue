@@ -12,6 +12,10 @@ const props = defineProps({
   anchor: { type: Object, default: null }, // HTMLElement
   label: { type: String, required: true },
   width: { type: Number, default: 340 },
+  // Names what the panel shows. A panel that swaps its content while open
+  // (a form, then progress, then a result) is placed again for its new
+  // height, and focus that the swap took away comes back inside.
+  contentKey: { type: String, default: '' },
 })
 const emit = defineEmits(['close'])
 
@@ -37,7 +41,7 @@ function onPointer(event) {
   emit('close')
 }
 
-const FOCUSABLE = 'button, input, select, [tabindex="0"]'
+const FOCUSABLE = 'button, input, select, textarea, a[href], [tabindex="0"]'
 
 // What can take focus right now: a disabled control or one inside a hidden
 // row cannot, and focus() on it silently does nothing.
@@ -80,10 +84,27 @@ watch(
     place()
     await nextTick()
     place() // again, now that the panel has a height to place by
-    // The chosen option of a radio group, else the first control that can
-    // actually take focus.
-    const chosen = panel.value?.querySelector('input[type="radio"]:checked:not(:disabled)')
-    ;(chosen ?? focusables()[0])?.focus()
+    first()?.focus()
+  }
+)
+
+// Where focus goes in: the control the panel marks [data-autofocus] (the
+// safe answer of a confirmation, the field a form is for), else the chosen
+// option of a radio group, else the first control that can take focus.
+function first() {
+  const els = focusables()
+  const marked = els.find((el) => el.hasAttribute('data-autofocus'))
+  const chosen = panel.value?.querySelector('input[type="radio"]:checked:not(:disabled)')
+  return marked ?? chosen ?? els[0]
+}
+
+watch(
+  () => props.contentKey,
+  async () => {
+    if (!props.open) return
+    await nextTick()
+    place()
+    if (!panel.value?.contains(document.activeElement)) first()?.focus()
   }
 )
 

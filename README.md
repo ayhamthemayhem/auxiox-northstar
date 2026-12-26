@@ -2,8 +2,9 @@
 
 **Find the right sample fast.** Auxiox Northstar reads every sample in your
 library — BPM, key, instrument, loop or one-shot — and gives you a fast,
-studio-calm place to browse, audition and organize them. It runs entirely on
-your computer: no account, no subscription, no upload.
+studio-calm place to browse, audition and organize them. It runs on your
+computer: no account, no subscription, and nothing leaves your machine unless
+you ask it to identify a song.
 
 **Site:** [auxiox.com/apps/northstar](https://auxiox.com/apps/northstar): what it does, the install steps and the download.
 
@@ -31,8 +32,23 @@ your computer: no account, no subscription, no upload.
   are never moved or renamed.
 - **Maps your library.** The Catalog Map groups everything into bubbles by
   sound, key or folder, so you can see what you have.
+- **Cleans up duplicates.** It spots copies of the same sample, whether the
+  file was copied or the same audio was saved as another format. Copies fold
+  under one kept copy, so the list stays readable. The Duplicates view lists
+  every copy with its folder, so you can pick which one stays. Then move the
+  rest to the Trash in one go: the copy you keep takes on their favorites and
+  tags, and Undo puts them back.
+- **Finds the song you sampled.** For clearing a sample, press Identify on
+  one sample. It looks the clip up and shows the song, artist, writers, label
+  and ISRC, with links to the record. It can also try pitched versions, for a
+  chop you sped up or slowed down. It only runs when you press it, one sample
+  at a time, so your drums and your own sounds never leave your computer.
 
 ![The Catalog Map: the whole library grouped by sound, each dot colored by its key](docs/screenshots/catalog-map.png)
+
+![The Duplicates view: each sample with its copies under it, the kept copy marked, and their folders side by side](docs/screenshots/duplicates.png)
+
+![Identify: a vocal chop matched to a song, with its release, label, writers, ISRC and where it sits in the record](docs/screenshots/identify.png)
 
 *Screenshots show the built-in demo library of synthetic samples.*
 
@@ -66,10 +82,22 @@ xattr -dr com.apple.quarantine "/Applications/Auxiox Northstar.app"
 
 ## Private by design
 
-Everything happens on your machine. Analysis, the instrument model and
-playback all run locally; the app makes no internet connections and collects
-nothing. Your library is two plain JSON files you can read, back up or delete,
-in `~/Library/Application Support/Auxiox Northstar`.
+Everything happens on your machine. Analysis, the instrument model, duplicate
+detection and playback all run locally, and the app collects nothing. Your
+library is two plain JSON files you can read, back up or delete, in
+`~/Library/Application Support/Auxiox Northstar`.
+
+The one exception is **Identify**, and only when you press **Look up**. It
+sends a clip of the sample you chose to [AudD](https://audd.io/), a
+music-recognition service, using an API token of your own. The clip is at most
+20 seconds of mono audio, and never includes your file name, folders or
+library. Get a token at [dashboard.audd.io](https://dashboard.audd.io/): the
+first lookups are free, and after that AudD charges for them. The token stays
+on your computer, in `credentials.json` in the same folder, readable only by
+you. AudD's own terms and privacy policy cover what it does with the clip.
+
+A match is a lead, not a clearance: confirm who owns the recording and the
+song with the label and publisher before you release anything.
 
 If you used the app when it was called Sample Organizer, it keeps using that
 library folder, so your favorites, tags and synced renders carry on.
@@ -82,6 +110,8 @@ library folder, so your favorites, tags and synced renders carry on.
 | Instrument | Keywords in the file and folder names, then Google's [YAMNet](https://www.kaggle.com/models/google/yamnet) audio classifier for anything unnamed |
 | Loop or one-shot | Length, onsets, decay and the file name, checked against whole bars at the detected tempo |
 | Tempo and key matching | Time-stretch and pitch-shift in the interface, as the sample plays |
+| Duplicates | A hash of each file's bytes, and of its decoded audio, so a WAV and its AIFF export match too |
+| Song lookup | [AudD](https://audd.io/) audio recognition, on demand, for one sample at a time |
 
 The app is a Python backend (analysis, library, file access) inside a
 [pywebview](https://pywebview.flowrl.com/) window that hosts a Vue 3
@@ -114,8 +144,9 @@ npm run dev --prefix frontend
 ```
 
 Open <http://localhost:5173/?demo> for the interface on a synthetic demo
-library, no Python needed. `?demo&state=empty`, `state=scan`, `state=browse`
-and `state=tags` show other states.
+library, no Python needed. `?demo&state=empty`, `state=scan`, `state=browse`,
+`state=tags`, `state=dupes` and `state=identify` show other states. The demo's
+song matches are invented, and it never goes online.
 
 ### Checking the analysis engine
 
@@ -124,8 +155,10 @@ python scripts/smoke_samples.py smoke-samples
 python src/main.py --selftest smoke-samples
 ```
 
-This analyzes two synthetic samples without opening a window, and exits
-non-zero if anything fails. CI runs the same check against the packaged app.
+This analyzes two synthetic samples without opening a window. It also checks,
+without going online, that the app can fingerprint them, make a lookup clip,
+open HTTPS connections and reach the Trash. It exits non-zero if anything
+fails. CI runs the same check against the packaged app.
 
 ### Building the Mac app
 

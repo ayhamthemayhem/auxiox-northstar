@@ -23,13 +23,27 @@ unmodified. Details are in [src/northstar/models/README.md](src/northstar/models
 | [LiteRT](https://github.com/google-ai-edge/LiteRT) (`ai-edge-litert`) | Runs the YAMNet model | Apache-2.0 |
 | [NumPy](https://numpy.org/) | Audio buffers | BSD-3-Clause |
 | [pywebview](https://pywebview.flowrl.com/) | The desktop window | BSD-3-Clause |
-| [PyObjC](https://github.com/ronaldoussoren/pyobjc) (macOS) | Native drag to the DAW; installed with pywebview | MIT |
+| [PyObjC](https://github.com/ronaldoussoren/pyobjc) (macOS) | Native drag to the DAW and moving duplicates to the Trash; installed with pywebview | MIT |
+| [certifi](https://github.com/certifi/python-certifi) | Root certificates for the HTTPS connection to AudD | MPL-2.0 |
 
 Essentia is developed by the Music Technology Group, Universitat Pompeu Fabra,
 and is the reason this project is licensed under the AGPL. Its Python wheels
 bundle further native libraries (among them FFmpeg, libsamplerate, TagLib and
 OpenSSL), each under its own license; they are listed in the
 [Essentia repository](https://github.com/MTG/essentia).
+
+certifi's certificate bundle is the Mozilla CA list, unmodified, under the
+Mozilla Public License 2.0; its source is linked above.
+
+## Online service
+
+Identify sends a clip to [AudD](https://audd.io/) to recognize the song, only
+when the user presses Look up, using the user's own API token. AudD is a
+third-party service, not part of this software, and its
+[terms](https://audd.io/terms/) and [privacy policy](https://audd.io/privacy/)
+apply to the lookups. The Apple Music and Spotify links in a result come from
+AudD's answer. Apple Music and Spotify are trademarks of their owners, and
+this project is not affiliated with them or with AudD.
 
 ## Frontend
 

@@ -26,12 +26,16 @@ class AudioMetaData:
         duration (float): Length in seconds.
         peaks (str): The waveform overview, base64 of one byte per column.
         tags (list): Genre/character/source tags implied by the path.
+        fingerprints (dict): 'fh', 'ah' and 'fv', how duplicates are
+            recognized (see dupes.py); empty for a sample analyzed before
+            the app kept them.
     """
 
     def __init__(self, filename: str, bpm: int, key: str, original_path: str,
                  sample_type: str = "", family: str = "Unknown",
                  instrument: str = "Unknown", classified_by: str = "",
-                 duration: float = 0.0, peaks: str = "", tags=None):
+                 duration: float = 0.0, peaks: str = "", tags=None,
+                 fingerprints=None):
         self.filename = filename
         self.bpm = bpm
         self.key = key
@@ -43,6 +47,7 @@ class AudioMetaData:
         self.duration = duration
         self.peaks = peaks
         self.tags = list(tags or [])
+        self.fingerprints = dict(fingerprints or {})
 
     @property
     def full_path(self):
@@ -65,6 +70,7 @@ class AudioMetaData:
             'duration': round(self.duration, 3),
             'peaks': self.peaks,
             'auto_tags': self.tags,
+            **self.fingerprints,
         }
 
     @classmethod
@@ -81,6 +87,7 @@ class AudioMetaData:
             duration=row.get('duration') or 0.0,
             peaks=row.get('peaks') or '',
             tags=row.get('auto_tags') or [],
+            fingerprints={k: row[k] for k in ('fh', 'ah', 'fv') if row.get(k)},
         )
 
     def __str__(self):

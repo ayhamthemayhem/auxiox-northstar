@@ -257,6 +257,24 @@ components:
   sync-pill-on:
     backgroundColor: "{colors.signal-blue-soft}"
     textColor: "{colors.signal-blue-text}"
+  fold-chip:
+    backgroundColor: "#00000000"
+    textColor: "{colors.dim-ink}"
+    rounded: "{rounded.pill}"
+    height: "18px"
+    padding: "0 7px 0 3px"
+  kept-mark:
+    backgroundColor: "{colors.hover-slate}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.pill}"
+    height: "18px"
+    padding: "0 8px"
+  keep-button:
+    backgroundColor: "#00000000"
+    textColor: "{colors.dim-ink}"
+    rounded: "{rounded.pill}"
+    height: "18px"
+    padding: "0 8px"
   popover:
     backgroundColor: "{colors.raised-slate}"
     textColor: "{colors.ink}"
@@ -424,7 +442,7 @@ The signature component: classification results as tiny pills (1.5px 8px padding
 ### Data Table
 The heart of the vault: sticky uppercase Label headers (clickable to sort, Signal Blue arrow on the active column), 12.5px cells, hairline row separators, Hover Slate row hover, mono file names, tabular-nums numeric columns. Ellipsized paths use `direction: rtl` so the file name — the part users care about — stays visible. Long file names are cut in the middle, not at the end. The end that always shows starts at the part that tells two files of one pack apart — the take or variation number — and runs on through any trailing tempo and key to the extension ("…11_90bpm_Dmin.wav", "…Take07.wav"). Tempo and key have columns of their own, so a cut that kept only them would make every take look the same. A name with no such part keeps its last 12 characters. The same split applies to the dock's name. Columns are sized so the name keeps its room: at the 1280 default the row waveform is 112px (150px from an 1100px list, 96px under 820px). The key cell (106px) leads with the key's 8px Key Dot, 6px before the key name, its Camelot code in the `title`.
 
-**Keyboard.** ↑↓ browse, Shift extends the selection from an anchor row, Space plays or stops, Enter plays from the start, ←→ scrub. A filter control clicked with the mouse hands these keys back to the list; tabbed to, it keeps them. Single-letter shortcuts (F, L, T, /, ?) can be switched off in the keyboard map.
+**Keyboard.** ↑↓ browse, Shift extends the selection from an anchor row, Space plays or stops, Enter plays from the start, ←→ scrub. A filter control clicked with the mouse hands these keys back to the list; tabbed to, it keeps them. K keeps the focused copy of a duplicate. Single-letter shortcuts (F, K, L, T, /, ?) can be switched off in the keyboard map.
 
 ### Progress
 An 8px pill-shaped track (Raised Slate, Hairline border). Determinate fills with solid Signal Blue via `transform: scaleX()` (never `width` — no layout animation); indeterminate slides a 30% segment over a 1.1s alternating ease. Under `prefers-reduced-motion`, the sweep is replaced by a static dimmed full track. Percentage readout in tabular-nums Dim Ink.
@@ -436,12 +454,12 @@ The library window is a column of full-bleed panes, edge to edge, divided only b
 - **List well** (Vault Black): the list bar (type segmented control, filter tokens, count, sort, then the List / Map switch) over the table or the Catalog Map. In map mode the sort select becomes "Group by sound / key / folder". Header row 32px on Vault Black; rows a fixed 36px (`--row-h`), because the virtualized list measures in whole rows and every cell is nowrap.
 - **Dock** (Raised Slate, Hairline top edge): the selected sample's name (12.5px mono, weight 600, a step above the rows), fact line (the key as Key Dot, key name and its Camelot code at weight 600), actions, scrub waveform transport (48px) and tag editor. Its height never changes with the selection — the tag row holds its place before anything is picked — so the first pick does not push the list. The Drag to DAW grip is a Tab stop: a drag needs a pointer, so from the keyboard Enter shows the file it would carry in Finder or Explorer.
 - **Status bar** (30px, Vault Black, Hairline top edge, 11.5px Dim Ink): counts, keyboard hints as `kbd` keys inside a button that opens the keyboard map, the log toggle.
-- **Status strip** (under the top bar, only when there is news): scan and copy progress, with a neutral Cancel (stopping keeps what was analyzed, so it is not a danger action); a clean scan's report ("160 samples analyzed · 74 with a key · 86 without one, mostly drums and FX · 72 with a tempo" — the drums-and-FX clause only when true of that folder), which clears itself after 12s; problems, which stay until dismissed; and a removed folder, with Undo.
+- **Status strip** (under the top bar, only when there is news): scan and copy progress, with a neutral Cancel (stopping keeps what was analyzed, so it is not a danger action); a clean scan's report ("160 samples analyzed · 74 with a key · 86 without one, mostly drums and FX · 72 with a tempo" — the drums-and-FX clause only when true of that folder), which clears itself after 12s; problems, which stay until dismissed; a removed folder, with Undo; and duplicate checks and clean-ups: "Checking for duplicates" and "Moving copies to the Trash" with progress (a clean-up has no Cancel: a half-moved group is worse than a finished one), then what happened ("Moved 12 copies to the Trash"), with Undo while the app stays open.
 - **Narrow windows** (opens at 1280, shrinks to 960): at 1240px toggle and brand words collapse to short forms or icons; at 1080px top-action labels and the List / Map labels go icon-only (names stay for screen readers and in a `title`), the PROJECT label drops, the dock's facts shrink to instrument · key · BPM (length and format go), and the status-bar hints shrink to the Shortcuts button. The row waveform gives up width before the name does — 150px from an 1100px list, 112px below it (the 1280 default), 96px below 820px; below 760px the Instrument column drops, which is why the dock keeps it.
 - **Short windows** (under 720px tall, the 640 minimum beside a DAW): the dock tightens (6px gaps) and its scrub waveform drops to 36px, the strip to 36px, and the key wheel to 196px so the BPM ruler shows without scrolling the rail. A narrow list puts filter tokens on their own line rather than letting groups wrap in turn.
 - **Skip link:** the first Tab stop, hidden until focused: "Skip to the sample list".
 - **Drop target:** files dragged over the window cover it with a Vault Black field and a 1.5px dashed Signal Blue frame inset 12px: a folder icon, "Drop a folder to add it to the library", and the local-and-originals-untouched line. The backend receives the drop (only it can see the real path).
-- **Library nav:** 30px rows, 6px radius, 15px icon and a tabular count. The current place takes Hover Slate, not Signal Blue — where you are is a place, not a filter.
+- **Library nav:** 30px rows, 6px radius, 15px icon and a tabular count. The current place takes Hover Slate, not Signal Blue — where you are is a place, not a filter. All samples, Favorites, then Duplicates, whose count is the copies a clean-up would move.
 
 ### Wells, Fields and Selects
 Controls that take input sit inside a well one tonal step off the pane they live on.
@@ -513,12 +531,29 @@ In the dock's fact line, the tempo and key change being applied to the auditione
 
 Match key follows the wheel's idea of harmony: a sample whose key already mixes with the project key (the same key, its relative, a fifth either side) plays as recorded, and the idle pill says "Key mixes as is"; any other key moves the shortest way to one that does, and the pill names where it lands. The Best fit sort scores keys the same way.
 
+### Duplicates
+Copies are a fact about the files, not a state of the sound, so everything here is neutral: no Signal Blue but focus, no status hue. Two files are copies when their bytes match, or when their decoded audio does (a WAV and its AIFF export). Each group has one Kept copy: the one the producer chose, else a name without a "copy" or "(2)" ending, then one with favorites, tags or a lookup, then the earlier library folder, the shallower path and the earlier add.
+- **Folding:** in the library, a group shows as its Kept copy alone, carrying a **fold chip** beside the name: an 18px pill, Hairline border, 11px/600 Dim Ink, a 12px chevron and the count of copies under it (Ink with a Dim Ink border on hover or open). Opening it lists the copies under the Kept row, indented 18px, each followed by its folder in 11.5px Dim Ink, which gives way last on a narrow row because the folder is what tells copies apart. The list bar's count ends with "· N copies folded", a link that turns folding off ("Fold copies" turns it back on); the choice is kept between launches.
+- **Duplicates view** (the rail's Duplicates place): every group open, Kept first. The waveform and Instrument columns give way to Location (26%): a 76px slot for the mark, then the path from the library folder in 11.5px Dim Ink, so the paths line up. The **Kept mark** is an 18px Hover Slate pill with Ink text, 11px/600; the **Keep this** button is the same pill outlined in Hairline, Dim Ink, shown only on the hovered or picked row, so the column reads as a list of keepers.
+- **Dupe bar:** a 42px band under the list bar: one line of 12px Dim Ink with the counts in Ink 600 ("10 samples with copies · 12 copies to clean up. The copy marked Kept stays. · 25 older samples not checked yet."), then "Check 25" (secondary, while older samples lack fingerprints) and "Move 12 copies to the Trash…" (danger). A filter narrows both. With no copies the bar gives way to an empty state: "No duplicates found yet" with a Check button while older samples are unchecked, else "No duplicates".
+- **In the dock:** a copy shows "Folded copy" or "Kept copy" in the fact line, and a "+N copies" pill opens or closes its group. In the Duplicates view a copy that is not kept offers "Keep this copy" there. These are the idle Sync Pill, made buttons: Ink with a Dim Ink border on hover, a 12px icon 4px before the text.
+
+### Song Lookup
+Identify is the only part of the app that goes online, so it is never automatic: a secondary Identify button (disc icon) in the dock opens a 380px popover, and nothing leaves the machine until Look up is pressed. While a lookup runs, the button reads "Identifying…". A sample with a match carries it in the dock as a pill, "Paper Lanterns · The Marigold Session" (at most 260px, ellipsized; 160px under 1080px), which opens the result. The popover shows one of five views:
+- **Token:** what the lookup is for, what it sends (a mono clip of up to 20 seconds, only when Look up is pressed), a monospace password field for the AudD token and a link to where to get one. Save token is the panel's one primary button. A saved token never comes back to the interface: the field stays empty, and Remove token (danger, at the left of the foot) appears beside it.
+- **Start:** "Identify this sample", an "Also try pitched versions" checkbox (up to eight more lookups, ±1 to ±4 semitones, for a chop sped up or slowed down), and Look up.
+- **Working:** "Lookup 3 of 9: the clip moved down 1 semitone" over an indeterminate Progress bar. Closing the popover does not stop it.
+- **Match:** the title as the 13px/650 heading, the artist in Ink under it, then a list of facts between Hairlines (92px Dim Ink terms: Release, Label, Written by, ISRC, In the record), selectable so they can be copied. When a pitched version matched, a line says how far the sample sits from the record. Secondary buttons for Apple Music, Spotify and song.link, each with a 12px external-link icon; the lookup date and a Dim Ink line that a match is a lead, not a clearance; Look up again and Copy details at the foot.
+- **No match:** what was tried, and "Try pitched versions (8 lookups)" when only the clip as recorded was.
+Errors (no token, a refused token, a sample too short or silent, no connection) show as 12px Alert Red text in the popover, never in the strip.
+
 ### Key Dot
 A key's Camelot colour as a mark beside its name: 8px circle, the key colour fill, a 1px Key Rim border. In the row's key cell and the dock (6px before the name) and in the map tooltip.
 
 ### Popovers
-Anchored panels for folders, export and the keyboard map: fixed above the window, 6px below the anchor (above it when the panel would run off the bottom, as from the status bar), Raised Slate with a Hairline Strong edge, 10px radius, 14px padding and 12px gaps, no shadow. A 13px/650 heading with a 12px Dim Ink line under it; footer buttons right-aligned. Escape or a press outside closes. Focus moves in on open — to the chosen option of a radio group, else the first control that is not disabled — cycles inside on Tab (the panel lives at the end of the page, so Tab out of it would land in the rail), and goes back to the anchor on close.
+Anchored panels for folders, export, the keyboard map, the duplicate clean-up and Identify: fixed above the window, 6px below the anchor (above it when the panel would run off the bottom, as from the status bar), Raised Slate with a Hairline Strong edge, 10px radius, 14px padding and 12px gaps, no shadow. A 13px/650 heading with a 12px Dim Ink line under it; footer buttons right-aligned. Escape or a press outside closes. Focus moves in on open — to a control marked as the safe answer, else the chosen option of a radio group, else the first control that is not disabled — cycles inside on Tab (the panel lives at the end of the page, so Tab out of it would land in the rail), and goes back to the anchor on close.
 - **Folder removal** confirms inline, full width: a 600-weight question, then what happens in Dim Ink — the samples leave the list, the files stay on disk, and the producer's favorites and tags are kept for when the folder returns. Remove and Keep sit under it, right-aligned; focus moves to Keep, the safe answer, which the question describes, and after a removal to the next folder. Removal is also undoable from the status strip. A Hairline separates a long folder list from the footer, so a row cut by the scroll reads as more below.
+- **Clean-up confirm** (380px, from the dupe bar's danger button): "Move 12 copies to the Trash?", then in Dim Ink that the Kept copy stays and takes on the others' favorites, tags and lookups, that a DAW project using a removed copy will ask where it went, and that Undo works until quit. Focus lands on Cancel; Move to the Trash is the danger button.
 - **Keyboard map:** a 320px panel of 24px rows, `kbd` keys in a 92px column and the action beside them; letter rows dim to 45% when single-letter shortcuts are off. The switch for them is a checkbox under a Hairline at the foot, with a one-line Dim Ink reason.
 
 ### Tips
@@ -528,7 +563,7 @@ The explanation a control needs — why Match key is waiting, what half and doub
 Mirrored peak waveforms on every row (22px) and as the dock's scrub transport (48px; 36px in windows under 720px tall). A preview that fails says so over the transport, one line of Alert Red cut to fit with a "Next sample" button; the dock never widens for it, and the log only counts it on the Log button rather than opening. Unplayed in Wave Idle, played in Wave Played; in rows the played portion is revealed by a clip rather than redrawn. The scrub area takes an I-beam cursor, the way a DAW ruler does.
 
 ### Icon Set
-One authored SVG set: 16px grid, 1.5px stroke, round caps and joins, `currentColor`, drawn inline. Sizes step down to 15, 14, 13, 12 and 11px in denser contexts, never up. Sort arrows, chevrons, transport, heart, tag, grip, and the List / Map pair (rows, bubbles) all come from this set, never from font glyphs or an icon package.
+One authored SVG set: 16px grid, 1.5px stroke, round caps and joins, `currentColor`, drawn inline. Sizes step down to 15, 14, 13, 12 and 11px in denser contexts, never up. Sort arrows, chevrons, transport, heart, tag, grip, copies (duplicates), disc (Identify), and the List / Map pair (rows, bubbles) all come from this set, never from font glyphs or an icon package.
 
 ## 6. Do's and Don'ts
 

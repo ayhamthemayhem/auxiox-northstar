@@ -14,19 +14,27 @@ import { ALL_KEYS, camelot, fromId, keyColor, keyId, keyLabel, keyName, parseKey
 import {
   SORTS,
   allCustomTags,
+  applyIdentified,
   applyTags,
   bpmLabel,
+  chooseKeeper,
+  cleanupPlan,
   clearFilters,
   customTags,
+  dupes,
+  expanded,
   facets,
   families,
   favorites,
   filtered,
   filters,
   folders,
+  identified,
   instrumentLabel,
+  keeperOf,
   keyFilterLabel,
   keyMatch,
+  listing,
   project,
   removeIds,
   sampleById,
@@ -36,6 +44,7 @@ import {
   sorted,
   syncPlan,
   tagsOf,
+  toggleExpanded,
   upsert,
   view,
 } from './store'
@@ -49,7 +58,7 @@ import TagEditor from './components/TagEditor.vue'
 import TagFacet from './components/TagFacet.vue'
 
 const state = reactive({
-  status: 'idle', // idle | listing | analyzing | copying
+  status: 'idle', // idle | listing | analyzing | checking | cleaning | copying
   folder: '', // the folder being scanned, by name
   total: 0,
   done: 0,
@@ -148,13 +157,23 @@ function applyEvents(events) {
       // A file that was in the library before brings its favorite and tags.
       if (ev.favorites?.length) returningFavorites.push(...ev.favorites)
       if (ev.tags) Object.assign(returningTags, ev.tags)
+    } else if (ev.type === 'fingerprinted') {
+      // A sample analyzed before the app took fingerprints, now checked.
+      incoming.push(ev.row)
+      state.done = ev.done
+    } else if (ev.type === 'identify') {
+      onIdentify(ev)
     } else if (ev.type === 'added') {
       onAdded(ev)
     } else if (ev.type === 'progress') {
       state.done = ev.done
     } else if (ev.type === 'removed') {
       flushRows(incoming)
+      // A sample that left the library (gone from disk, or a copy cleaned
+      // up) cannot stay in the dock or in a drag.
+      if (ev.paths.includes(focusKey.value)) clearPreview()
       removeIds(ev.paths)
+      if (selection.value.size) selection.value = new Set([...selection.value].filter((id) => sampleById(id)))
     } else if (ev.type === 'summary') {
       onSummary(ev)
     } else if (ev.type === 'log') {
@@ -188,6 +207,12 @@ function onSummary(ev) {
     // A clean scan is good news, said once and then out of the way; a
     // problem stays until it is dismissed.
     setSummary({ ...ev, clean, stats: { ...scanStats } }, clean ? 12000 : 0)
+  } else if (ev.op === 'clean') {
+    // The kept copies took on what was on the ones that went.
+    if (ev.favorites?.length) setFavorite(ev.favorites, true)
+    applyTags(ev.tags)
+    applyIdentified(ev.identified)
+    setSummary(ev)
   } else {
     setSummary(ev)
   }
@@ -227,6 +252,7 @@ async function connect() {
     audio.base = s.audio_base
     audio.token = s.audio_token
     audio.nativeDrag = s.native_drag
+    if (s.identify) Object.assign(identifyStatus, s.identify)
     if (state.error === CONNECTING_MSG) state.error = null
     await loadLibrary(s)
     return true
@@ -255,7 +281,7 @@ async function loadLibrary(s) {
   prefsReady = true
   state.loading = false
   if (import.meta.env.DEV && window.__demoBoot) {
-    window.__demoBoot({ filters, project, view, select: (id) => selectById(id, false) })
+    window.__demoBoot({ filters, project, view, select: (id) => selectById(id, false), identify: openIdentify })
   }
 }
 
@@ -319,6 +345,7 @@ function applyPrefs(p) {
   if (p.catalogView === 'list' || p.catalogView === 'map') viewMode.value = p.catalogView
   if (MAP_GROUPS.some((g) => g.id === p.mapGroup)) mapGroup.value = p.mapGroup
   if (typeof p.mapMixes === 'boolean') mapMixes.value = p.mapMixes
+  if (typeof p.foldCopies === 'boolean') view.fold = p.foldCopies
   state.outputFolder = p.output_base || null
 }
 
@@ -334,6 +361,7 @@ const prefs = computed(() => ({
   catalogView: viewMode.value,
   mapGroup: mapGroup.value,
   mapMixes: mapMixes.value,
+  foldCopies: view.fold,
 }))
 
 watch(prefs, (patch) => {
@@ -345,6 +373,11 @@ watch(prefs, (patch) => {
 /* ----------------------------------------------------------------- folders */
 
 const busy = computed(() => state.status !== 'idle')
+const PROGRESS_LABEL = {
+  copying: 'Copy progress',
+  checking: 'Duplicate check progress',
+  cleaning: 'Clean-up progress',
+}
 const pct = computed(() => (state.total ? Math.round((state.done / state.total) * 100) : 0))
 const hasLibrary = computed(() => samples.value.length > 0)
 
@@ -352,6 +385,8 @@ const statusAnnouncement = computed(() => {
   if (state.status === 'listing') return `Scanning ${state.folder}`
   if (state.status === 'analyzing') return `Analyzing ${state.total} files in ${state.folder}`
   if (state.status === 'copying') return `Copying ${state.total} files`
+  if (state.status === 'checking') return `Checking ${state.total} samples for duplicates`
+  if (state.status === 'cleaning') return `Moving ${state.total} copies to the Trash`
   return ''
 })
 
@@ -545,6 +580,281 @@ async function removeTag(tag) {
   applyTags(await api.remove_tag(ids, tag))
 }
 
+/* -------------------------------------------------------------- duplicates */
+
+const inDupes = computed(() => filters.scope === 'duplicates')
+const cleanBtn = ref(null)
+const cleanOpen = ref(false)
+const cleanCount = computed(() => cleanupPlan.value.reduce((n, p) => n + p.remove.length, 0))
+
+/** A row's place in a group of copies, or null: { group, head, count, open }. */
+function metaOf(s) {
+  return listing.value.meta.get(s.id) || null
+}
+
+function isKept(s) {
+  const g = dupes.value.of.get(s.id)
+  return Boolean(g) && keeperOf(g).id === s.id
+}
+
+/** Where a copy lives, from its library folder down: what tells copies apart. */
+function whereOf(s) {
+  const root = folders.value.find((f) => s.path === f || s.path.startsWith(`${f}/`))
+  if (!root) return s.path
+  const rest = s.path.slice(root.length).replace(/^\//, '')
+  return rest ? `${basename(root)}/${rest}` : basename(root)
+}
+
+const copyWord = (n) => plural(n, 'copy', 'copies')
+
+const focusGroup = computed(() => (focusRow.value ? dupes.value.of.get(focusRow.value.id) || null : null))
+const focusKept = computed(() => Boolean(focusRow.value) && isKept(focusRow.value))
+
+// The fold toggle is offered where there is something to fold or unfold.
+const foldable = computed(() => !inDupes.value && dupes.value.copies > 0 && (!view.fold || listing.value.meta.size > 0))
+
+// The map shows what the list shows: folded copies stay out of it.
+const mapSamples = computed(() => {
+  const hidden = listing.value.hidden
+  return hidden.size ? facets.value.visible.filter((s) => !hidden.has(s.id)) : facets.value.visible
+})
+
+async function keepCopy(id = focusKey.value) {
+  const g = id && dupes.value.of.get(id)
+  if (!g) return
+  chooseKeeper(g, id)
+  // The kept copy leads its group, so the row moves; it stays in view.
+  await nextTick()
+  const i = focusIndex.value
+  if (i !== -1) scrollRowIntoView(i)
+}
+
+function toggleFocusFold() {
+  const g = focusGroup.value
+  if (!g) return
+  if (!view.fold) {
+    view.fold = true
+    return
+  }
+  toggleExpanded(g)
+}
+
+async function checkDuplicates() {
+  if (!requireApi()) return
+  state.error = null
+  const res = await api.check_duplicates()
+  if (!res.ok) state.error = res.error
+  else if (res.total) state.status = 'checking'
+  kickPoll()
+}
+
+async function cleanDuplicates() {
+  if (!requireApi()) return
+  cleanOpen.value = false
+  state.error = null
+  const res = await api.clean_duplicates(cleanupPlan.value)
+  if (!res.ok) state.error = res.error
+  else state.status = 'cleaning'
+  kickPoll()
+}
+
+/** The backend's word on these samples' favorites, tags and song lookups:
+    what it lists is set, and every other id given has none. */
+function applyUserLayer(layer, ids) {
+  const fav = new Set(layer.favorites || [])
+  setFavorite(ids.filter((id) => fav.has(id)), true)
+  setFavorite(ids.filter((id) => !fav.has(id)), false)
+  applyTags(Object.fromEntries(ids.map((id) => [id, layer.tags?.[id] || []])))
+  applyIdentified(Object.fromEntries(ids.map((id) => [id, layer.identified?.[id] || null])))
+}
+
+async function undoClean() {
+  if (!requireApi()) return
+  const res = await api.undo_clean()
+  if (!res.ok) {
+    state.error = res.error
+    return
+  }
+  upsert(res.samples)
+  applyUserLayer(res, [...res.samples.map((row) => row.id), ...res.keepers])
+  setSummary({ op: 'unclean', restored: res.samples.length, failed: res.failed }, res.failed ? 0 : 8000)
+}
+
+/* ---------------------------------------------------------------- identify */
+
+// Song lookups, for clearing a sample. Only ever on request, one sample at
+// a time: the one part of the app that goes online (identify.py).
+const PITCH_STEPS = [0, -1, 1, -2, 2, -3, 3, -4, 4]
+const identifyBtn = ref(null)
+const identifyOpen = ref(false)
+const identifyStatus = reactive({ configured: false, token_url: 'https://dashboard.audd.io/' })
+const lookups = shallowRef(new Map()) // path -> { state: 'working' | 'error', n, of, step, error }
+const tokenDraft = ref('')
+const tokenForm = ref(false) // changing a token already saved
+const tryPitched = ref(false)
+const copied = ref(false)
+let copiedTimer = 0
+
+const focusLookup = computed(() => (focusKey.value ? lookups.value.get(focusKey.value) || null : null))
+const focusResult = computed(() => (focusKey.value ? identified.value.get(focusKey.value) || null : null))
+const focusMatch = computed(() => focusResult.value?.match || null)
+
+// The pitched lookups not made yet: a no-match remembers the ones it tried.
+const pitchedLeft = computed(() => {
+  const tried = focusResult.value && !focusResult.value.match ? focusResult.value.tried || [] : []
+  return PITCH_STEPS.filter((s) => !tried.includes(s)).length
+})
+
+const identifyView = computed(() => {
+  if (!identifyStatus.configured || tokenForm.value) return 'token'
+  if (focusLookup.value?.state === 'working') return 'working'
+  if (focusMatch.value) return 'match'
+  if (focusResult.value) return 'none'
+  return 'start'
+})
+
+function setLookup(path, job) {
+  const next = new Map(lookups.value)
+  if (job) next.set(path, job)
+  else next.delete(path)
+  lookups.value = next
+}
+
+function onIdentify(ev) {
+  if (ev.state === 'working') {
+    const job = lookups.value.get(ev.path)
+    setLookup(ev.path, { state: 'working', step: ev.step, of: ev.of, n: (job?.state === 'working' ? job.n : 0) + 1 })
+  } else if (ev.state === 'done') {
+    setLookup(ev.path, null)
+    applyIdentified({ [ev.path]: ev.result })
+  } else {
+    setLookup(ev.path, { state: 'error', error: ev.error })
+  }
+}
+
+function openIdentify() {
+  if (!focusRow.value) return
+  tokenForm.value = false
+  copied.value = false
+  identifyOpen.value = !identifyOpen.value
+}
+
+async function lookUp(pitched) {
+  const path = focusKey.value
+  if (!path || !requireApi()) return
+  setLookup(path, { state: 'working', step: 0, of: pitched ? pitchedLeft.value : 1, n: 0 })
+  const res = await api.identify_sample(path, pitched)
+  if (!res.ok) {
+    if (res.needs_token) identifyStatus.configured = false
+    setLookup(path, res.needs_token ? null : { state: 'error', error: res.error })
+    return
+  }
+  const job = lookups.value.get(path)
+  if (job?.state === 'working') setLookup(path, { ...job, of: res.lookups })
+  kickPoll()
+}
+
+async function saveToken() {
+  if (!requireApi() || !tokenDraft.value.trim()) return
+  Object.assign(identifyStatus, await api.set_identify_token(tokenDraft.value.trim()))
+  tokenDraft.value = ''
+  tokenForm.value = false
+  // A lookup that failed on the old token can be tried again as new.
+  if (focusLookup.value?.state === 'error') setLookup(focusKey.value, null)
+}
+
+async function forgetToken() {
+  if (!requireApi()) return
+  Object.assign(identifyStatus, await api.set_identify_token(''))
+  tokenDraft.value = ''
+  tokenForm.value = false
+}
+
+function semitones(n) {
+  return `${n} ${n === 1 ? 'semitone' : 'semitones'}`
+}
+
+// The step is how far the clip had to move to match the record, so the
+// sample sits the same distance the other way from it.
+function shiftLine(shift) {
+  if (!shift) return ''
+  const by = semitones(Math.abs(shift))
+  return shift < 0
+    ? `Found with the clip moved down ${by}: your sample plays ${by} higher than the record.`
+    : `Found with the clip moved up ${by}: your sample plays ${by} lower than the record.`
+}
+
+function triedLine(tried = []) {
+  const pitched = tried.filter((s) => s !== 0)
+  if (!pitched.length) return 'Looked up as recorded.'
+  const most = Math.max(...pitched.map(Math.abs))
+  return `Looked up as recorded and ${pitched.length} pitched ${pitched.length === 1 ? 'way' : 'ways'}, up to ${semitones(most)} up and down.`
+}
+
+function lookupDate(at) {
+  return at ? new Date(at * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''
+}
+
+const LINKS = [
+  ['apple_music', 'Apple Music'],
+  ['spotify', 'Spotify'],
+  ['song', 'song.link'],
+]
+
+function matchLinks(m) {
+  return LINKS.filter(([k]) => m?.links?.[k]).map(([k, label]) => ({ k, label, href: m.links[k] }))
+}
+
+/** The match as text for a clearance request: what a label or publisher asks. */
+function detailsText(s, r) {
+  const m = r.match
+  const lines = [`${m.title} — ${m.artist}`]
+  if (m.album) lines.push(`Release: ${m.album}${m.year ? ` (${m.year})` : ''}`)
+  else if (m.year) lines.push(`Released: ${m.year}`)
+  if (m.label) lines.push(`Label: ${m.label}`)
+  if (m.writers) lines.push(`Written by: ${m.writers}`)
+  if (m.isrc) lines.push(`ISRC: ${m.isrc}`)
+  if (m.timecode) lines.push(`Sampled from: ${m.timecode} into the recording`)
+  if (r.shift) lines.push(`Pitch: the sample plays ${semitones(Math.abs(r.shift))} ${r.shift < 0 ? 'higher' : 'lower'} than the record`)
+  lines.push(`Sample file: ${s.file}`)
+  for (const link of matchLinks(m)) lines.push(`${link.label}: ${link.href}`)
+  return lines.join('\n')
+}
+
+async function copyDetails() {
+  if (!focusRow.value || !focusResult.value?.match) return
+  const text = detailsText(focusRow.value, focusResult.value)
+  const back = document.activeElement
+  let ok = false
+  try {
+    await navigator.clipboard.writeText(text)
+    ok = true
+  } catch {
+    // Some webviews keep the async clipboard from a page; the old way works.
+    const area = document.createElement('textarea')
+    area.value = text
+    area.setAttribute('readonly', '')
+    area.style.position = 'fixed'
+    area.style.opacity = '0'
+    document.body.appendChild(area)
+    area.select()
+    try {
+      ok = document.execCommand('copy')
+    } catch {
+      ok = false
+    }
+    area.remove()
+    back?.focus?.()
+  }
+  if (!ok) {
+    state.error = 'Could not copy to the clipboard.'
+    return
+  }
+  copied.value = true
+  clearTimeout(copiedTimer)
+  copiedTimer = setTimeout(() => (copied.value = false), 2000)
+}
+
 /* ------------------------------------------------------------------ filters */
 
 const TYPES = [
@@ -664,6 +974,7 @@ const hasProject = computed(() => Boolean(project.bpm || project.key))
 // The map's outermost bubble is whatever the rail has narrowed to.
 const mapRootLabel = computed(() => {
   if (filters.scope === 'favorites') return filtered.value ? 'Favorites, filtered' : 'Favorites'
+  if (filters.scope === 'duplicates') return filtered.value ? 'Duplicates, filtered' : 'Duplicates'
   return filtered.value ? 'All results' : 'All samples'
 })
 
@@ -759,9 +1070,15 @@ const mainEl = ref(null)
 const mainW = ref(1200)
 const showTags = computed(() => mainW.value >= 980)
 const showInstrument = computed(() => mainW.value >= 760)
-const visibleColumns = computed(() =>
-  COLUMNS.filter((c) => (c.key !== 'tags' || showTags.value) && (c.key !== 'instrument' || showInstrument.value))
-)
+// The Duplicates view trades the waveform and instrument for where each
+// copy lives: copies sound and classify alike, and only their folders
+// differ -- which is what choosing the one to keep comes down to.
+const WHERE_COLUMN = { key: 'where', label: 'Location', sort: null }
+const visibleColumns = computed(() => {
+  const cols = COLUMNS.filter((c) => (c.key !== 'tags' || showTags.value) && (c.key !== 'instrument' || showInstrument.value))
+  if (!inDupes.value) return cols
+  return cols.flatMap((c) => (c.key === 'wave' ? [WHERE_COLUMN] : c.key === 'instrument' ? [] : [c]))
+})
 // The waveform gives up width before the name does: at the 1280 default the
 // list is about 1000px, and every pixel the waveform keeps is name lost.
 const tableStyle = computed(() => ({
@@ -867,6 +1184,12 @@ let position = 0
 
 const focusRow = computed(() => (focusKey.value ? sampleById(focusKey.value) : null))
 const focusPlan = computed(() => (focusRow.value ? syncPlan(focusRow.value) : null))
+
+// The Identify panel follows the sample in the dock; a new one starts afresh.
+watch(focusKey, () => {
+  tryPitched.value = false
+  copied.value = false
+})
 
 function audioUrl(key) {
   return `${audio.base}?token=${encodeURIComponent(audio.token)}&path=${encodeURIComponent(key)}`
@@ -1495,6 +1818,8 @@ function commonKey(event, inGrid) {
   } else if (letter && (k === 't' || k === 'T') && focusRow.value) {
     event.preventDefault()
     tagEditor.value?.focus()
+  } else if (letter && (k === 'k' || k === 'K') && focusGroup.value) {
+    keepCopy()
   } else if ((k === 'a' || k === 'A') && (event.metaKey || event.ctrlKey)) {
     event.preventDefault()
     selectAll()
@@ -1875,7 +2200,8 @@ const scanReport = computed(() => {
   }
   if (s.reused) facts.push(`${s.reused.toLocaleString()} unchanged`)
   if (s.removed) facts.push(`${s.removed.toLocaleString()} no longer on disk`)
-  return s.done || s.removed ? facts.join(' · ') : `no changes, ${plural(s.reused, 'sample')} up to date`
+  if (s.checked) facts.push(`${plural(s.checked, 'older sample')} checked for duplicates`)
+  return s.done || s.removed || s.checked ? facts.join(' · ') : `no changes, ${plural(s.reused, 'sample')} up to date`
 })
 
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+'
@@ -1892,6 +2218,7 @@ const SHORTCUTS = [
   { keys: ['L'], label: 'Loop on or off', letter: true },
   { keys: ['F'], label: 'Favorite', letter: true },
   { keys: ['T'], label: 'Tag', letter: true },
+  { keys: ['K'], label: 'Keep this copy of a duplicate', letter: true },
   { keys: [`${MOD}A`], label: 'Select every result' },
   { keys: ['/'], label: 'Search', letter: true },
   { keys: [`${MOD}F`], label: 'Search' },
@@ -2028,13 +2355,15 @@ const isDemo = import.meta.env.DEV && Boolean(window.__demoBoot)
         <span class="strip-label">
           <template v-if="state.status === 'copying'">Copying samples</template>
           <template v-else-if="state.status === 'listing'">Scanning “{{ state.folder }}”</template>
+          <template v-else-if="state.status === 'checking'">Checking for duplicates</template>
+          <template v-else-if="state.status === 'cleaning'">Moving copies to the Trash</template>
           <template v-else>Analyzing “{{ state.folder }}”</template>
         </span>
         <div
           class="progress"
           :class="{ indeterminate: state.status === 'listing' }"
           role="progressbar"
-          :aria-label="state.status === 'copying' ? 'Copy progress' : 'Analysis progress'"
+          :aria-label="PROGRESS_LABEL[state.status] || 'Analysis progress'"
           :aria-valuemin="0"
           :aria-valuemax="100"
           :aria-valuenow="state.status === 'listing' ? null : pct"
@@ -2045,8 +2374,10 @@ const isDemo = import.meta.env.DEV && Boolean(window.__demoBoot)
           <template v-if="state.status === 'listing'">Finding files…</template>
           <template v-else>{{ state.done.toLocaleString() }} of {{ state.total.toLocaleString() }} · {{ pct }}%</template>
         </span>
-        <!-- Neutral, not danger: stopping keeps everything analyzed so far. -->
-        <button class="btn small" @click="cancel">Cancel</button>
+        <!-- Neutral, not danger: stopping keeps everything analyzed so far.
+             A clean-up is a few renames; it runs to the end, and Undo
+             takes it back. -->
+        <button class="btn small" v-if="state.status !== 'cleaning'" @click="cancel">Cancel</button>
       </template>
 
       <template v-else-if="state.summary">
@@ -2054,6 +2385,31 @@ const isDemo = import.meta.env.DEV && Boolean(window.__demoBoot)
           <template v-if="state.summary.op === 'remove'">
             Removed “{{ state.summary.folder }}” and its {{ plural(state.summary.count, 'sample') }} from the
             library. The files are still on disk.
+          </template>
+          <template v-else-if="state.summary.op === 'check'">
+            <template v-if="state.summary.cancelled">
+              Duplicate check stopped — {{ state.summary.checked.toLocaleString() }} of
+              {{ state.summary.total.toLocaleString() }} samples checked.
+            </template>
+            <template v-else>
+              Checked {{ plural(state.summary.checked, 'sample') }} for duplicates.
+              {{ dupes.copies ? `The library holds ${copyWord(dupes.copies)} of other samples.` : 'No copies found.' }}
+            </template>
+            <span class="strip-failed" v-if="!state.summary.cancelled && state.summary.errors">
+              {{ state.summary.errors }} could not be read — see the log.
+            </span>
+          </template>
+          <template v-else-if="state.summary.op === 'clean'">
+            Moved {{ copyWord(state.summary.moved) }} to the Trash. The kept copies carry their favorites, tags
+            and song lookups.
+            <span class="strip-failed" v-if="state.summary.failed">{{ state.summary.failed }} could not be moved — see the log.</span>
+            <span class="strip-failed" v-if="state.summary.skipped">
+              {{ state.summary.skipped }} skipped: changed on disk since they were checked.
+            </span>
+          </template>
+          <template v-else-if="state.summary.op === 'unclean'">
+            Put {{ copyWord(state.summary.restored) }} back where {{ state.summary.restored === 1 ? 'it was' : 'they were' }}.
+            <span class="strip-failed" v-if="state.summary.failed">{{ state.summary.failed }} could not be put back — see the log.</span>
           </template>
           <template v-else-if="state.summary.clean">
             Scanned “{{ state.summary.folder }}”: <span class="num">{{ scanReport }}</span>.
@@ -2085,6 +2441,16 @@ const isDemo = import.meta.env.DEV && Boolean(window.__demoBoot)
           Open folder
         </button>
         <button class="btn small" v-if="state.summary.op === 'remove'" :disabled="busy" @click="undoRemove">Undo</button>
+        <button class="btn small" v-if="state.summary.op === 'clean' && state.summary.moved" :disabled="busy" @click="undoClean">
+          Undo
+        </button>
+        <button
+          class="btn small"
+          v-if="state.summary.op === 'check' && dupes.copies && !inDupes"
+          @click="filters.scope = 'duplicates'"
+        >
+          Show duplicates
+        </button>
         <button class="icon-btn small" aria-label="Dismiss" @click="setSummary(null)"><Icon name="x" /></button>
       </template>
 
@@ -2114,6 +2480,17 @@ const isDemo = import.meta.env.DEV && Boolean(window.__demoBoot)
           >
             <Icon name="heart" /> Favorites
             <span class="count">{{ favorites.size.toLocaleString() }}</span>
+          </button>
+          <!-- The count is the files the library could do without: every
+               copy but the one each sample keeps. -->
+          <button
+            class="nav-item"
+            :class="{ active: inDupes }"
+            :aria-current="inDupes ? 'true' : null"
+            @click="filters.scope = 'duplicates'"
+          >
+            <Icon name="copies" /> Duplicates
+            <span class="count">{{ dupes.copies.toLocaleString() }}<span class="sr-only"> copies</span></span>
           </button>
         </nav>
 
@@ -2247,6 +2624,19 @@ const isDemo = import.meta.env.DEV && Boolean(window.__demoBoot)
             <span class="result-count num" :aria-live="busy ? 'off' : 'polite'">
               {{ sorted.length.toLocaleString() }} {{ sorted.length === 1 ? 'sample' : 'samples' }}
             </span>
+            <!-- The count of folded copies is also the way to list them. -->
+            <button
+              class="link-btn fold-toggle num"
+              v-if="foldable && (!view.fold || listing.hidden.size)"
+              :aria-pressed="view.fold ? 'true' : 'false'"
+              :data-tip="view.fold
+                ? 'Copies of a sample sit folded under the copy kept. Click to list every file.'
+                : 'Show each sample once, with its copies folded under it'"
+              aria-describedby="tip"
+              @click="view.fold = !view.fold"
+            >
+              {{ view.fold ? `${copyWord(listing.hidden.size)} folded` : 'Fold copies' }}
+            </button>
             <label class="sort" v-if="viewMode === 'map'">
               <span class="sr-only">Group the map by</span>
               <select class="field select" v-model="mapGroup">
@@ -2300,11 +2690,40 @@ const isDemo = import.meta.env.DEV && Boolean(window.__demoBoot)
           </div>
         </div>
 
+        <div class="dupebar" v-if="inDupes && dupes.copies && rowCount">
+          <p class="dupebar-text">
+            <span class="num">{{ plural(cleanupPlan.length, 'sample') }}</span> with copies ·
+            <span class="num">{{ copyWord(cleanCount) }}</span> to clean up. The copy marked Kept stays.
+            <template v-if="dupes.unchecked">
+              · <span class="num">{{ plural(dupes.unchecked, 'older sample') }}</span> not checked yet.
+            </template>
+          </p>
+          <button
+            class="btn small"
+            v-if="dupes.unchecked"
+            :disabled="busy"
+            data-tip="Samples analyzed by an earlier version have no fingerprint yet. Checking reads each file once and changes nothing."
+            aria-describedby="tip"
+            @click="checkDuplicates"
+          >
+            Check {{ dupes.unchecked.toLocaleString() }}
+          </button>
+          <button
+            ref="cleanBtn"
+            class="btn small danger"
+            :disabled="busy || !cleanCount"
+            :aria-expanded="cleanOpen ? 'true' : 'false'"
+            @click="cleanOpen = !cleanOpen"
+          >
+            <Icon name="trash" />Move {{ copyWord(cleanCount) }} to the Trash…
+          </button>
+        </div>
+
         <p id="list-keys" class="sr-only">{{ gridKeysText }}</p>
         <CatalogMap
           v-if="viewMode === 'map' && rowCount"
           ref="mapEl"
-          :samples="facets.visible"
+          :samples="mapSamples"
           :group-by="mapGroup"
           :folders="folders"
           :selection="selection"
@@ -2331,9 +2750,10 @@ const isDemo = import.meta.env.DEV && Boolean(window.__demoBoot)
               <col class="col-grip" />
               <col class="col-fav" />
               <col class="col-file" />
-              <col class="col-wave" />
+              <col class="col-where" v-if="inDupes" />
+              <col class="col-wave" v-else />
               <col class="col-type" />
-              <col class="col-instrument" v-if="showInstrument" />
+              <col class="col-instrument" v-if="showInstrument && !inDupes" />
               <col class="col-key" />
               <col class="col-bpm" />
               <col class="col-duration" />
@@ -2406,13 +2826,44 @@ const isDemo = import.meta.env.DEV && Boolean(window.__demoBoot)
                   </button>
                 </td>
                 <td class="c-file">
-                  <span class="file-name mono" :title="s.file">
+                  <span
+                    class="file-name mono"
+                    :class="{ 'is-copy': metaOf(s) && !metaOf(s).head }"
+                    :title="metaOf(s) ? s.id : s.file"
+                  >
                     <Icon v-if="playing && focusKey === s.id" name="play" class="playing-mark" />
                     <span class="sr-only" v-if="playing && focusKey === s.id">Playing: </span>
                     <span class="name-head">{{ nameParts(s.file)[0] }}</span><span class="name-tail">{{ nameParts(s.file)[1] }}</span>
+                    <template v-if="metaOf(s)">
+                      <!-- Folded copies open from here with the mouse; from the
+                           keyboard, from the dock's copies chip. -->
+                      <button
+                        v-if="metaOf(s).head && !inDupes"
+                        class="fold-chip num"
+                        tabindex="-1"
+                        :aria-expanded="metaOf(s).open ? 'true' : 'false'"
+                        :aria-label="`${metaOf(s).open ? 'Fold' : 'Show'} ${copyWord(metaOf(s).count - 1)} of ${s.file}`"
+                        :title="`${copyWord(metaOf(s).count - 1)} of this sample elsewhere in the library`"
+                        @click.stop="toggleExpanded(metaOf(s).group)"
+                      >
+                        <Icon :name="metaOf(s).open ? 'chevron-down' : 'chevron-right'" />{{ metaOf(s).count - 1 }}
+                      </button>
+                      <span class="copy-where" v-if="!inDupes && !metaOf(s).head">
+                        <span class="sr-only">in </span><bdi dir="ltr">{{ whereOf(s) }}</bdi>
+                      </span>
+                    </template>
                   </span>
                 </td>
-                <td class="c-wave">
+                <td class="c-where" v-if="inDupes" :title="s.path">
+                  <span class="where-cell">
+                    <span class="where-mark">
+                      <span class="kept-mark" v-if="isKept(s)">Kept</span>
+                      <button v-else class="keep-btn" tabindex="-1" @click.stop="keepCopy(s.id)">Keep this</button>
+                    </span>
+                    <bdi class="where-path mono" dir="ltr">{{ whereOf(s) }}</bdi>
+                  </span>
+                </td>
+                <td class="c-wave" v-else>
                   <span class="row-wave">
                     <svg viewBox="0 0 128 20" preserveAspectRatio="none" aria-hidden="true">
                       <path :d="wavePath(s)" />
@@ -2433,7 +2884,7 @@ const isDemo = import.meta.env.DEV && Boolean(window.__demoBoot)
                     {{ s.type === 'Loop' ? 'Loop' : 'One-shot' }}
                   </span>
                 </td>
-                <td class="c-instrument" v-if="showInstrument">
+                <td class="c-instrument" v-if="showInstrument && !inDupes">
                   <span class="cell-text" :class="{ dim: s.instrument === 'Unknown' }">{{ instrumentText(s) }}</span>
                   <span class="tag ai" v-if="s.ai" title="Identified by the AI listener">AI</span>
                 </td>
@@ -2471,7 +2922,29 @@ const isDemo = import.meta.env.DEV && Boolean(window.__demoBoot)
           </table>
 
           <div class="empty" v-else>
-            <div class="empty-state" v-if="filters.scope === 'favorites' && !favorites.size">
+            <div class="empty-state" v-if="inDupes && !dupes.copies">
+              <Icon name="copies" class="empty-icon" />
+              <template v-if="dupes.unchecked">
+                <h2>No duplicates found yet</h2>
+                <p>
+                  {{ plural(dupes.unchecked, 'sample') }} analyzed by an earlier version of the app
+                  {{ dupes.unchecked === 1 ? 'has' : 'have' }} not been checked. Checking reads each file once and
+                  changes nothing.
+                </p>
+                <button class="btn" :disabled="busy" @click="checkDuplicates">
+                  Check {{ plural(dupes.unchecked, 'sample') }}
+                </button>
+              </template>
+              <template v-else>
+                <h2>No duplicates</h2>
+                <p>
+                  Every sample in the library is the only copy of its audio. A copy is the same file, or the same
+                  audio saved in another format, like a WAV and its FLAC.
+                </p>
+                <button class="btn" @click="filters.scope = 'all'">Show all samples</button>
+              </template>
+            </div>
+            <div class="empty-state" v-else-if="filters.scope === 'favorites' && !favorites.size">
               <Icon name="heart" class="empty-icon" />
               <h2>No favorites yet</h2>
               <p>Press F or click the heart on a sample to keep it here.</p>
@@ -2486,7 +2959,9 @@ const isDemo = import.meta.env.DEV && Boolean(window.__demoBoot)
               <h2>Nothing matches these filters</h2>
               <p v-if="tokens.length">Remove one to see more:</p>
               <p v-else>
-                No {{ filters.type === 'Loop' ? 'loops' : 'one-shots' }}{{ filters.scope === 'favorites' ? ' among your favorites' : ' in the library' }}.
+                No {{ filters.type === 'Loop' ? 'loops' : 'one-shots' }}{{
+                  filters.scope === 'favorites' ? ' among your favorites' : inDupes ? ' with copies' : ' in the library'
+                }}.
               </p>
               <div class="tokens center" v-if="tokens.length">
                 <button
@@ -2548,7 +3023,7 @@ const isDemo = import.meta.env.DEV && Boolean(window.__demoBoot)
     </main>
 
     <section class="dock" v-if="hasLibrary" aria-label="Sample preview">
-      <div class="dock-head">
+      <div class="dock-head" :class="{ crowded: focusGroup || focusMatch }">
         <template v-if="focusRow">
           <button
             class="fav-btn dock-fav"
@@ -2564,7 +3039,12 @@ const isDemo = import.meta.env.DEV && Boolean(window.__demoBoot)
           </span>
           <span
             class="sync-chip"
-            v-if="focusIndex === -1"
+            v-if="focusIndex === -1 && listing.hidden.has(focusRow.id)"
+            title="This copy is folded under the copy kept; ↑ and ↓ continue from the top of the list"
+          >Folded copy</span>
+          <span
+            class="sync-chip"
+            v-else-if="focusIndex === -1"
             title="The filters hide this sample; ↑ and ↓ continue from the top of the list"
           >Not in current filter</span>
           <span class="tag" :class="focusRow.type === 'Loop' ? 'loop' : 'oneshot'">
@@ -2609,6 +3089,45 @@ const isDemo = import.meta.env.DEV && Boolean(window.__demoBoot)
             v-else-if="focusPlan?.mixes"
             data-tip="This key already mixes with the project key, so Match key leaves it as recorded"
           >Key mixes as is</span>
+          <template v-if="focusGroup">
+            <button
+              v-if="!inDupes && view.fold"
+              class="sync-chip chip-btn"
+              :aria-expanded="expanded.has(focusGroup.key) ? 'true' : 'false'"
+              :data-tip="`The same audio elsewhere in your library. ${expanded.has(focusGroup.key) ? 'Fold them' : 'List them'} under this row.`"
+              aria-describedby="tip"
+              @click="toggleFocusFold"
+            >
+              <Icon name="copies" />+{{ copyWord(focusGroup.members.length - 1) }}
+            </button>
+            <span v-else-if="!inDupes" class="sync-chip" data-tip="The same audio elsewhere in your library" aria-describedby="tip">
+              <Icon name="copies" />+{{ copyWord(focusGroup.members.length - 1) }}
+            </span>
+            <span
+              v-else-if="focusKept"
+              class="sync-chip"
+              data-tip="Clean up keeps this file and moves the other copies to the Trash"
+              aria-describedby="tip"
+            ><Icon name="check" />Kept copy</span>
+            <button
+              v-else
+              class="sync-chip chip-btn"
+              data-tip="Keep this file instead of the copy marked Kept. Shortcut: K"
+              aria-describedby="tip"
+              @click="keepCopy()"
+            >
+              Keep this copy
+            </button>
+          </template>
+          <button
+            v-if="focusMatch"
+            class="sync-chip chip-btn match-chip"
+            :data-tip="`Sampled from “${focusMatch.title}” by ${focusMatch.artist}. Open the details for clearing it.`"
+            aria-describedby="tip"
+            @click="openIdentify"
+          >
+            <Icon name="disc" /><span class="match-chip-text">{{ focusMatch.title }} · {{ focusMatch.artist }}</span>
+          </button>
         </template>
         <span class="dock-name dim" v-else>No sample selected</span>
 
@@ -2640,6 +3159,19 @@ const isDemo = import.meta.env.DEV && Boolean(window.__demoBoot)
               {{ syncedReady ? 'Drag synced' : focusPlan?.active && syncedFile.busy ? 'Rendering…' : 'Drag to DAW' }}
             </span>
           </span>
+          <!-- Never automatic: most of a library is drums and the
+               producer's own sounds, and a lookup sends audio out. -->
+          <button
+            ref="identifyBtn"
+            class="btn"
+            v-if="focusRow"
+            :aria-expanded="identifyOpen ? 'true' : 'false'"
+            data-tip="Find the song this sample came from, for clearing it"
+            aria-describedby="tip"
+            @click="openIdentify"
+          >
+            <Icon name="disc" /><span class="btn-text">{{ focusLookup?.state === 'working' ? 'Identifying…' : 'Identify' }}</span>
+          </button>
           <button class="btn" v-if="focusRow" @click="reveal"><Icon name="reveal" /><span class="btn-text">Reveal</span></button>
         </div>
       </div>
@@ -2879,6 +3411,159 @@ const isDemo = import.meta.env.DEV && Boolean(window.__demoBoot)
           <span class="keymap-note">Turn off if dictation or another tool types into the window.</span>
         </span>
       </label>
+    </Popover>
+
+    <Popover :open="cleanOpen" :anchor="cleanBtn" label="Move copies to the Trash" :width="380" @close="cleanOpen = false">
+      <div class="pop-head">
+        <h2>Move {{ copyWord(cleanCount) }} to the Trash?</h2>
+        <p>
+          In each group the copy marked Kept stays where it is and takes on the others’ favorites, tags and song
+          lookups. A DAW project that used a copy you remove will ask where it went.
+        </p>
+        <p v-if="filtered">Only the copies in this filtered list are moved.</p>
+        <p>Undo puts them back until you quit. After that they wait in the Trash until you empty it.</p>
+      </div>
+      <div class="pop-foot">
+        <button class="btn" data-autofocus @click="cleanOpen = false">Cancel</button>
+        <button class="btn danger" :disabled="busy || !cleanCount" @click="cleanDuplicates">Move to the Trash</button>
+      </div>
+    </Popover>
+
+    <Popover
+      :open="identifyOpen && Boolean(focusRow)"
+      :anchor="identifyBtn"
+      label="Identify the song"
+      :width="380"
+      :content-key="identifyView"
+      @close="identifyOpen = false"
+    >
+      <template v-if="identifyView === 'token'">
+        <div class="pop-head">
+          <h2>Find the song a sample came from</h2>
+          <p>
+            For clearing a sample: Identify looks a clip up in AudD’s catalog of recorded music and shows the song,
+            its writers, label and ISRC. It needs an AudD API token of your own.
+          </p>
+        </div>
+        <p class="pop-note">
+          This is the only part of the app that goes online. A lookup sends the first 20 seconds of the sample you
+          chose, as a mono clip, to AudD with your token, and only when you press Look up.
+        </p>
+        <form class="token-form" @submit.prevent="saveToken">
+          <label class="token-field">
+            <span class="label">AudD API token</span>
+            <input
+              class="field"
+              type="password"
+              v-model="tokenDraft"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Paste your token"
+              data-autofocus
+            />
+          </label>
+          <p class="pop-note">
+            Get one at <a class="pop-link" :href="identifyStatus.token_url" target="_blank" rel="noopener noreferrer">dashboard.audd.io</a>.
+            It is kept on this computer, in the app’s data folder.
+          </p>
+          <div class="pop-foot">
+            <button type="button" class="btn danger foot-start" v-if="identifyStatus.configured" @click="forgetToken">
+              Remove token
+            </button>
+            <button type="button" class="btn" v-if="tokenForm" @click="tokenForm = false">Cancel</button>
+            <button type="submit" class="btn primary" :disabled="!tokenDraft.trim()">Save token</button>
+          </div>
+        </form>
+      </template>
+
+      <template v-else-if="identifyView === 'working'">
+        <div class="pop-head" role="status">
+          <h2>Looking up…</h2>
+          <p class="num">
+            Lookup {{ Math.max(1, focusLookup.n) }} of {{ focusLookup.of }}:
+            {{ focusLookup.step ? `the clip moved ${focusLookup.step < 0 ? 'down' : 'up'} ${semitones(Math.abs(focusLookup.step))}` : 'the clip as recorded' }}.
+          </p>
+        </div>
+        <div class="progress indeterminate" aria-hidden="true"><div class="fill"></div></div>
+        <div class="pop-foot">
+          <span class="pop-foot-note">It carries on if you close this.</span>
+          <button class="btn" data-autofocus @click="identifyOpen = false">Close</button>
+        </div>
+      </template>
+
+      <template v-else-if="identifyView === 'match'">
+        <div class="pop-head">
+          <span class="label">Match</span>
+          <h2 class="match-title">{{ focusMatch.title }}</h2>
+          <p class="match-artist">{{ focusMatch.artist }}</p>
+        </div>
+        <dl class="match-facts">
+          <div v-if="focusMatch.album || focusMatch.year">
+            <dt>Release</dt>
+            <dd>
+              {{ focusMatch.album }}<template v-if="focusMatch.album && focusMatch.year"> · </template><span class="num">{{ focusMatch.year }}</span>
+            </dd>
+          </div>
+          <div v-if="focusMatch.label"><dt>Label</dt><dd>{{ focusMatch.label }}</dd></div>
+          <div v-if="focusMatch.writers"><dt>Written by</dt><dd>{{ focusMatch.writers }}</dd></div>
+          <div v-if="focusMatch.isrc"><dt>ISRC</dt><dd class="mono selectable">{{ focusMatch.isrc }}</dd></div>
+          <div v-if="focusMatch.timecode"><dt>In the record</dt><dd class="num">at {{ focusMatch.timecode }}</dd></div>
+        </dl>
+        <p class="pop-note" v-if="focusResult.shift">{{ shiftLine(focusResult.shift) }}</p>
+        <div class="match-links" v-if="matchLinks(focusMatch).length">
+          <a
+            v-for="l in matchLinks(focusMatch)"
+            :key="l.k"
+            class="btn small"
+            :href="l.href"
+            target="_blank"
+            rel="noopener noreferrer"
+          >{{ l.label }}<Icon name="reveal" /></a>
+        </div>
+        <p class="pop-error" role="alert" v-if="focusLookup?.state === 'error'">{{ focusLookup.error }}</p>
+        <p class="pop-note">
+          Looked up {{ lookupDate(focusResult.at) }}<template v-if="focusResult.checked_again">; a lookup on
+          {{ lookupDate(focusResult.checked_again) }} found nothing, so this is the earlier match</template>.
+          A match is a lead, not a clearance: confirm who owns the recording and the song with the label and
+          publisher.
+        </p>
+        <div class="pop-foot">
+          <button class="btn" @click="lookUp(false)">Look up again</button>
+          <button class="btn" data-autofocus @click="copyDetails">{{ copied ? 'Copied' : 'Copy details' }}</button>
+        </div>
+      </template>
+
+      <template v-else>
+        <div class="pop-head">
+          <h2>{{ identifyView === 'none' ? 'No match' : 'Identify this sample' }}</h2>
+          <p v-if="identifyView === 'none'">
+            AudD found no song in this clip. {{ triedLine(focusResult.tried) }}
+            <template v-if="pitchedLeft">If you pitched the sample, a pitched lookup may still find it.</template>
+          </p>
+          <p v-else>
+            Looks the sample up in AudD’s catalog of recorded music, to find the song it came from for clearing it.
+            Drums and sounds you made yourself won’t match anything.
+          </p>
+        </div>
+        <p class="pop-error" role="alert" v-if="focusLookup?.state === 'error'">{{ focusLookup.error }}</p>
+        <label class="check" v-if="identifyView === 'start'">
+          <input type="checkbox" v-model="tryPitched" />
+          <span class="check-box" aria-hidden="true"><Icon name="check" /></span>
+          <span class="check-label">
+            Also try pitched versions
+            <span class="keymap-note">For a chop you pitched: up to 8 more lookups, 4 semitones each way, until one matches.</span>
+          </span>
+        </label>
+        <div class="pop-foot">
+          <button class="link-btn foot-start" @click="tokenForm = true">Change token</button>
+          <button v-if="identifyView === 'none' && pitchedLeft" class="btn primary" data-autofocus @click="lookUp(true)">
+            Try pitched versions ({{ pitchedLeft }} lookups)
+          </button>
+          <button v-else class="btn primary" data-autofocus @click="lookUp(identifyView === 'start' && tryPitched)">
+            {{ identifyView === 'none' ? 'Look up again' : tryPitched ? 'Look up (up to 9 lookups)' : 'Look up' }}
+          </button>
+        </div>
+      </template>
     </Popover>
 
     <div id="tip" ref="tipEl" class="tip" role="tooltip" hidden></div>

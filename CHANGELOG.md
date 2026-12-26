@@ -9,6 +9,51 @@ below with the same version, so write the section before tagging.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-26
+
+Find and clear out duplicate samples, and look up the song a sample came from
+when you need to clear it. The song lookup is the only part of the app that
+goes online, and only for the sample you choose.
+
+### Duplicates
+
+- Finds copies of the same sample: the same file in two places, or the same
+  audio saved in another format, such as a WAV and its AIFF export. Samples
+  are fingerprinted as they are analyzed. Samples analyzed by 1.0.0 are
+  checked after the next scan, or at once with Check in the Duplicates view.
+  Checking reads each file once and changes nothing.
+- Copies fold under one kept copy in the list, with a chip that shows how many
+  there are and opens the group. Folding can be turned off from the list bar.
+- A Duplicates view lists every copy with its folder. The kept copy is marked,
+  and you can choose another with Keep this, or K. A copy named without
+  "copy" or "(2)" is kept first, then one you have favorited or tagged, then
+  the one in your earliest library folder.
+- Move copies to the Trash cleans up every group at once, or only the groups
+  in a filtered list. The copy kept takes on the others' favorites, tags and
+  song lookups. Every file is checked again first: a copy that changed is
+  left alone. Undo puts the copies back until you quit.
+
+### Song lookup
+
+- Identify, in the dock, looks one sample up in [AudD](https://audd.io/)'s
+  music catalog, for clearing a sample. It shows the song, artist, release,
+  label, writers, ISRC and where the clip sits in the record, with Apple
+  Music, Spotify and song.link links and a Copy details button.
+- Try pitched versions looks up the clip moved by up to 4 semitones each way,
+  for chops that were sped up or slowed down, and says how far the sample
+  sits from the record.
+- It only ever runs when you press Look up, for one sample at a time. It
+  sends a mono clip of up to 20 seconds and nothing else. It needs your own
+  AudD API token, which is kept on your computer, readable only by you.
+- Results are saved with the library and show in the dock.
+
+### Changed
+
+- Identify is the only feature that connects to the internet, and only when
+  you press Look up. Nothing else in the app goes online.
+- `--selftest` also checks, without going online or touching the Trash, what
+  the duplicate clean-up and lookups need from the packaged app.
+
 ## [1.0.0] - 2026-12-11
 
 The first public release. The project was called Sample Organizer until now.
@@ -58,5 +103,6 @@ The first public release. The project was called Sample Organizer until now.
 - A library made by Sample Organizer is picked up where it is, synced renders
   included, so DAW projects that use them keep working.
 
-[Unreleased]: https://github.com/ayhamthemayhem/auxiox-northstar/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/ayhamthemayhem/auxiox-northstar/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/ayhamthemayhem/auxiox-northstar/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/ayhamthemayhem/auxiox-northstar/releases/tag/v1.0.0

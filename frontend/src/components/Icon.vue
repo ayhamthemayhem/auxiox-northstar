@@ -43,6 +43,10 @@ const PATHS = {
   keys: '<rect x="1.75" y="3.75" width="12.5" height="8.5" rx="1.5"/><path d="M4.6 6.6h.3M7.35 6.6h.3M10.1 6.6h.3M5.2 9.4h5.6"/>',
   rows: '<path d="M2.5 4.25h11M2.5 8h11M2.5 11.75h11"/>',
   bubbles: '<circle cx="8" cy="8" r="5.75"/><circle cx="6.4" cy="9.3" r="2.25"/><circle cx="10" cy="6.5" r="1.4"/>',
+  copies:
+    '<rect x="5.25" y="5.25" width="8" height="8" rx="1.5"/>' +
+    '<path d="M10.75 5.25v-1.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h1.5"/>',
+  disc: '<circle cx="8" cy="8" r="5.75"/><circle cx="8" cy="8" r="1.5"/><path d="M8 4.3a3.7 3.7 0 0 1 3.7 3.7"/>',
 }
 </script>
 

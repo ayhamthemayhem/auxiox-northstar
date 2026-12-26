@@ -29,6 +29,7 @@ from collections import deque
 import webview
 from webview.dom import DOMEventHandler
 
+from northstar import dupes, identify
 from northstar.audio_metadata import AudioMetaData
 from northstar.file_processor import FileProcessor
 from northstar.library import ANALYSIS_VERSION, Library
@@ -88,6 +89,8 @@ class Api:
         self.drag = mac_drag.DragBridge() if mac_drag else None
         self._drag_warned = False
         self._drop_ready = False
+        self._cleaned = None       # the last duplicate clean-up, for Undo
+        self._identifying = set()  # samples with a song lookup under way
 
     # ------------------------------------------------------------- events
     def _emit(self, event_type, **data):
@@ -115,6 +118,7 @@ class Api:
             'audio_token': self.preview.token,
             'library_url': self.preview.library_url,
             'native_drag': self.drag is not None,
+            'identify': self.identify_status(),
         }
 
     # ------------------------------------------------------------ folders
@@ -350,11 +354,16 @@ class Api:
 
             if todo:
                 self.processor.analyze_files(todo, on_result, on_error, input_root=folder)
+            # Samples analyzed before the app kept fingerprints get them now,
+            # while the folder is being read anyway.
+            checked = 0
+            if not self.processor.cancel_event.is_set():
+                checked = self._fingerprint(self.library.unfingerprinted(files), name)
             self.library.save_samples()
             self._emit('summary', op='analyze', folder=name,
                        done=progress['done'], total=len(todo), found=len(files),
                        reused=reused, removed=len(gone), errors=errors['count'],
-                       cancelled=self.processor.cancel_event.is_set())
+                       checked=checked, cancelled=self.processor.cancel_event.is_set())
         except Exception as e:
             self._emit('log', message=f'Scanning {name} failed: {e}')
             try:
@@ -430,6 +439,236 @@ class Api:
         finally:
             self._busy = False
             self._emit('status', state='idle')
+
+    # --------------------------------------------------------- duplicates
+    def _fingerprint(self, paths, name):
+        """
+        Fingerprint `paths` (see dupes.py), reporting progress as its own
+        phase. Returns how many were fingerprinted.
+        """
+        if not paths:
+            return 0
+        self._emit('status', state='checking', folder=name)
+        self._emit('start', total=len(paths))
+        progress = {'done': 0, 'ok': 0}
+
+        def on_result(result):
+            progress['done'] += 1
+            row = self.library.set_fingerprints(result['path'], result)
+            if row:
+                progress['ok'] += 1
+                self._emit('fingerprinted', done=progress['done'], row=row)
+            else:
+                self._emit('progress', done=progress['done'])
+
+        def on_error(message):
+            progress['done'] += 1
+            self._emit('log', message=message)
+            self._emit('progress', done=progress['done'])
+
+        self.processor.fingerprint_files(paths, on_result, on_error)
+        return progress['ok']
+
+    def check_duplicates(self):
+        """
+        Fingerprint every sample in the library that has no fingerprints
+        yet: those analyzed before the app looked for duplicates.
+        """
+        if self._busy:
+            return {'ok': False, 'error': 'Already working — wait for the current scan or copy.'}
+        paths = [p for p in self.library.unfingerprinted() if os.path.isfile(p)]
+        if not paths:
+            return {'ok': True, 'total': 0}
+        self._busy = True
+        threading.Thread(target=self._run_check, args=(paths,), daemon=True).start()
+        return {'ok': True, 'total': len(paths)}
+
+    def _run_check(self, paths):
+        try:
+            checked = self._fingerprint(paths, 'your library')
+            self.library.save_samples()
+            self._emit('summary', op='check', checked=checked, total=len(paths),
+                       errors=len(paths) - checked,
+                       cancelled=self.processor.cancel_event.is_set())
+        except Exception as e:
+            self._emit('log', message=f'Checking for duplicates failed: {e}')
+        finally:
+            self._busy = False
+            self._emit('status', state='idle')
+
+    def _unchanged(self, row):
+        """The file is still the one its fingerprints were taken from."""
+        try:
+            info = os.stat(row['id'])
+        except OSError:
+            return False
+        return info.st_size == row.get('size') and info.st_mtime == row.get('mtime')
+
+    def clean_duplicates(self, plan):
+        """
+        Move extra copies to the Trash. `plan` is [{'keep': path, 'remove':
+        [paths]}]; every copy is checked here again, whatever the interface
+        thought: it must be the same sample as the one kept, unchanged since
+        it was fingerprinted, and the kept file must still be there.
+        """
+        if self._busy:
+            return {'ok': False, 'error': 'Already working — wait for the current scan or copy.'}
+        plan = [item for item in plan or [] if isinstance(item, dict)]
+        # A file kept anywhere in the plan is never removed anywhere in it,
+        # and no file is removed twice.
+        kept = {item.get('keep') for item in plan}
+        seen = set()
+        groups, skipped = [], 0
+        for item in plan:
+            keeper = self.library.get(item.get('keep'))
+            if not keeper or not self._unchanged(keeper):
+                skipped += len(item.get('remove') or [])
+                continue
+            copies = []
+            for path in item.get('remove') or []:
+                row = self.library.get(path)
+                if (row and path not in kept and path not in seen
+                        and dupes.same_sample(keeper, row) and self._unchanged(row)):
+                    copies.append(row)
+                    seen.add(path)
+                else:
+                    skipped += 1
+            if copies:
+                groups.append((keeper['id'], copies))
+        total = sum(len(c) for _, c in groups)
+        if not total:
+            return {'ok': False, 'error': (
+                'Nothing was moved: those copies changed or went missing since '
+                'they were checked. Rescan the folder and try again.')}
+        self._busy = True
+        threading.Thread(target=self._run_clean, args=(groups, total, skipped), daemon=True).start()
+        return {'ok': True, 'total': total, 'skipped': skipped}
+
+    def _run_clean(self, groups, total, skipped):
+        moved, failed, done = [], 0, 0
+        changes = []
+        try:
+            self._emit('status', state='cleaning')
+            self._emit('start', total=total)
+            for keeper, copies in groups:
+                gone = []
+                for row in copies:
+                    try:
+                        trashed = dupes.move_to_trash(row['id'])
+                        moved.append({'path': row['id'], 'trashed': trashed, 'row': row, 'keep': keeper})
+                        gone.append(row['id'])
+                    except (dupes.TrashError, OSError) as error:
+                        failed += 1
+                        self._emit('log', message=f"Could not move {row['file']} to the Trash: {error}")
+                    done += 1
+                    self._emit('progress', done=done)
+                if gone:
+                    changes.append((keeper, self.library.absorb(keeper, gone)))
+            removed = [m['path'] for m in moved]
+            self.library.remove(removed)
+            self.library.save_samples()
+            self._cleaned = {'moved': moved, 'changes': changes} if moved else None
+            if removed:
+                self._emit('removed', paths=removed)
+            keepers = [k for k, _ in changes]
+            self._emit('summary', op='clean', moved=len(moved), failed=failed,
+                       skipped=skipped, total=total, **self.library.user_layer(keepers))
+            for m in moved:
+                self._emit('log', message=f"Moved to the Trash: {m['path']} (kept {m['keep']})")
+        except Exception as e:
+            self._emit('log', message=f'Cleaning up duplicates failed: {e}')
+        finally:
+            self._busy = False
+            self._emit('status', state='idle')
+
+    def undo_clean(self):
+        """
+        Put the copies the last clean-up moved back where they were, and take
+        back what the kept copies were given.
+        """
+        if self._busy:
+            return {'ok': False, 'error': 'Already working — wait for the current scan or copy.'}
+        last, self._cleaned = self._cleaned, None
+        if not last:
+            return {'ok': False, 'error': 'There is no clean-up to undo.'}
+        restored, failed = [], {}
+        for m in last['moved']:
+            try:
+                dupes.put_back(m['trashed'], m['path'])
+                self.library.put(m['row'])
+                restored.append(m['row'])
+            except (dupes.TrashError, OSError) as error:
+                failed[m['keep']] = True
+                self._emit('log', message=f"Could not put back {m['path']}: {error}")
+        # A kept copy gives back what it was given only once all its copies
+        # are back: otherwise their favorites and tags would have nowhere to
+        # be seen.
+        keepers = []
+        for keeper, change in last['changes']:
+            if not failed.get(keeper):
+                self.library.unabsorb(keeper, change)
+            keepers.append(keeper)
+        self.library.save_samples()
+        paths = [r['id'] for r in restored] + keepers
+        return {'ok': True, 'samples': restored, 'failed': len(last['moved']) - len(restored),
+                **self.library.user_layer(paths), 'keepers': keepers}
+
+    # ----------------------------------------------------------- identify
+    def identify_status(self):
+        return {'configured': bool(identify.load_token(self.library.folder)),
+                'token_url': identify.TOKEN_URL}
+
+    def set_identify_token(self, token):
+        token = (token or '').strip()
+        identify.save_token(self.library.folder, token)
+        return self.identify_status()
+
+    def identify_sample(self, path, pitched=False):
+        """
+        Look a sample up with AudD. Runs in the background; the outcome
+        arrives as 'identify' events.
+        """
+        row = self.library.get(path)
+        if not row or not os.path.isfile(path):
+            return {'ok': False, 'error': 'That sample is no longer on disk.'}
+        token = identify.load_token(self.library.folder)
+        if not token:
+            return {'ok': False, 'error': 'Add your AudD token first.', 'needs_token': True}
+        if path in self._identifying:
+            return {'ok': False, 'error': 'Already looking this sample up.'}
+        previous = self.library.identified.get(path) or {}
+        tried_before = [] if previous.get('match') else (previous.get('tried') or [])
+        steps = [s for s in (identify.PITCH_STEPS if pitched else (0,)) if s not in tried_before]
+        if not steps:
+            steps = list(identify.PITCH_STEPS if pitched else (0,))
+            tried_before = []
+        self._identifying.add(path)
+        threading.Thread(target=self._run_identify, args=(path, token, steps, tried_before),
+                         daemon=True).start()
+        return {'ok': True, 'lookups': len(steps)}
+
+    def _run_identify(self, path, token, steps, tried_before):
+        try:
+            result = identify.identify(
+                path, token, steps,
+                on_attempt=lambda step: self._emit('identify', path=path, state='working',
+                                                   step=step, of=len(steps)))
+            if not result['match']:
+                result['tried'] = sorted(set(tried_before) | set(result['tried']), key=abs)
+                # Looking again and finding nothing does not erase an earlier
+                # match: the record did not stop existing.
+                earlier = self.library.identified.get(path) or {}
+                if earlier.get('match'):
+                    result = {**earlier, 'checked_again': result['at']}
+            self.library.set_identified(path, result)
+            self._emit('identify', path=path, state='done', result=result)
+        except identify.IdentifyError as error:
+            self._emit('identify', path=path, state='error', error=str(error))
+        except Exception as error:
+            self._emit('identify', path=path, state='error', error=f'The lookup failed: {error}')
+            self._emit('log', message=f'Identifying {os.path.basename(path)} failed: {error}')
+        finally:
+            self._identifying.discard(path)
 
     # ---------------------------------------------------------- lifecycle
     def _on_loaded(self):

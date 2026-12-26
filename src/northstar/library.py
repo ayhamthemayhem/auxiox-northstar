@@ -9,9 +9,9 @@ Two JSON files live in the per-user app data folder:
 
     library.json  analysis results and the scanned folders. Large; rewritten
                   when a scan finishes.
-    user.json     favorites, tags, preferences. Small; rewritten shortly
-                  after every change, so tagging a sample never rewrites
-                  megabytes of analysis.
+    user.json     favorites, tags, song identifications, preferences.
+                  Small; rewritten shortly after every change, so tagging a
+                  sample never rewrites megabytes of analysis.
 
 Both are written to a temporary file and renamed over the previous one, so
 a crash mid-save leaves the last good version in place rather than half a
@@ -27,6 +27,8 @@ import os
 import sys
 import threading
 import time
+
+from northstar import dupes
 
 SCHEMA = 1
 
@@ -100,6 +102,7 @@ class Library:
         self.folders = []      # the roots the producer added, in order
         self.favorites = set()
         self.tags = {}         # full path -> [custom tag, ...]
+        self.identified = {}   # full path -> the last song lookup (identify.py)
         self.prefs = {}
         self.problems = []     # messages for the log, collected while loading
         self._removed = None   # the last folder removed, for undo
@@ -157,6 +160,9 @@ class Library:
                 if isinstance(tags, list)
             }
             self.tags = {p: t for p, t in self.tags.items() if t}
+            identified = user.get('identified')
+            self.identified = {p: r for p, r in (identified or {}).items()
+                               if isinstance(p, str) and isinstance(r, dict)}
             prefs = user.get('prefs')
             self.prefs = prefs if isinstance(prefs, dict) else {}
 
@@ -186,6 +192,7 @@ class Library:
                 'schema': SCHEMA,
                 'favorites': sorted(self.favorites),
                 'tags': {p: t for p, t in self.tags.items() if t},
+                'identified': dict(self.identified),
                 'prefs': dict(self.prefs),
             }
         self._write('user.json', payload)
@@ -224,7 +231,7 @@ class Library:
 
     def user_layer(self, paths):
         """
-        The favorites and tags of the given samples. Favorites and tags of
+        The favorites, tags and song lookups of the given samples. Those of
         files no longer in the library are kept on file but never sent: the
         frontend only ever hears about samples it can show.
         """
@@ -232,6 +239,7 @@ class Library:
             return {
                 'favorites': sorted(p for p in paths if p in self.favorites),
                 'tags': {p: list(self.tags[p]) for p in paths if self.tags.get(p)},
+                'identified': {p: self.identified[p] for p in paths if p in self.identified},
             }
 
     def put(self, row):
@@ -257,6 +265,22 @@ class Library:
         return bool(row) and (row.get('v') == ANALYSIS_VERSION
                               and row.get('mtime') == mtime
                               and row.get('size') == size)
+
+    def unfingerprinted(self, paths=None):
+        """Samples, of `paths` or the whole library, without fingerprints."""
+        with self._lock:
+            rows = (self.samples.get(p) for p in paths) if paths is not None else self.samples.values()
+            return [r['id'] for r in rows if r and not dupes.is_fingerprinted(r)]
+
+    def set_fingerprints(self, path, fingerprints):
+        """Store a sample's fingerprints; returns its row, or None if it is gone."""
+        with self._lock:
+            row = self.samples.get(path)
+            if not row:
+                return None
+            row = {**row, **{k: fingerprints[k] for k in ('fh', 'ah', 'fv')}}
+            self.samples[path] = row
+            return row
 
     def remove(self, paths):
         """
@@ -356,4 +380,47 @@ class Library:
             return
         with self._lock:
             self.prefs.update(patch)
+        self.save_user()
+
+    def set_identified(self, path, result):
+        with self._lock:
+            self.identified[path] = result
+        self.save_user()
+
+    def absorb(self, keeper, copies):
+        """
+        Give the copy being kept what the producer put on the copies about to
+        go: a favorite, their tags, a song lookup. Returns what changed, so
+        unabsorb can take it back on Undo.
+        """
+        with self._lock:
+            change = {'favorite': False, 'tags': [], 'identified': False}
+            if keeper not in self.favorites and any(c in self.favorites for c in copies):
+                self.favorites.add(keeper)
+                change['favorite'] = True
+            own = self.tags.setdefault(keeper, [])
+            for copy in copies:
+                for tag in self.tags.get(copy, []):
+                    if tag not in own:
+                        own.append(tag)
+                        change['tags'].append(tag)
+            if not own:
+                del self.tags[keeper]
+            found = [self.identified[c] for c in copies if c in self.identified]
+            if keeper not in self.identified and found:
+                self.identified[keeper] = max(found, key=lambda r: (bool(r.get('match')), r.get('at') or 0))
+                change['identified'] = True
+        self.save_user()
+        return change
+
+    def unabsorb(self, keeper, change):
+        with self._lock:
+            if change.get('favorite'):
+                self.favorites.discard(keeper)
+            if change.get('tags') and keeper in self.tags:
+                self.tags[keeper] = [t for t in self.tags[keeper] if t not in change['tags']]
+                if not self.tags[keeper]:
+                    del self.tags[keeper]
+            if change.get('identified'):
+                self.identified.pop(keeper, None)
         self.save_user()

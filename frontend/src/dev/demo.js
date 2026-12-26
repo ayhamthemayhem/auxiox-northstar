@@ -18,6 +18,15 @@
  *                    (&pick=<file fragment> chooses the row; one the filters
  *                    hide shows the dock's "not in current filter" cue)
  *   state=tags       a tag filter on, a tagged sample in the dock
+ *   state=dupes      the Duplicates view, every copy listed under its keeper
+ *   state=identify   a vocal chop in the dock with its song looked up, and
+ *                    the Identify panel open (&token=0 shows the token form)
+ *
+ * Copies of samples sit in a Downloads folder, beside their originals as
+ * "copy" files, and as AIFF exports (the same audio in another file). The
+ * Vinyl Crates pack was "analyzed by an older version": it has no
+ * fingerprints until Check runs. The songs the Identify stand-in finds are
+ * invented, and so are their writers, labels and codes.
  */
 
 import { keyId, parseKey } from '../keys'
@@ -42,6 +51,8 @@ const NOTES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B']
 const FILE_NOTE = ['C', 'Cs', 'D', 'Eb', 'E', 'F', 'Fs', 'G', 'Ab', 'A', 'Bb', 'B']
 
 const ROOT = '/Users/producer/Samples'
+const DOWNLOADS = `${ROOT}/Downloads`
+const UNCHECKED = 'Vinyl Crates 03'
 
 const PACKS = [
   {
@@ -184,10 +195,72 @@ function build() {
         voice: spec.voice,
       }
       row.peaks = overview(row)
+      if (pack.folder !== UNCHECKED) Object.assign(row, fingerprint(row.id, row.id))
       rows.push(row)
     }
   }
-  return rows
+  return [...rows, ...copiesOf(rows, t + 86400 * 3)]
+}
+
+/* -------------------------------------------------------------- copies */
+
+function hex(text) {
+  return [1, 2].map((n) => hashText(`${n}:${text}`).toString(16).padStart(8, '0')).join('')
+}
+
+/** What dupes.py records: the file's bytes and its decoded audio. */
+function fingerprint(fileOf, audioOf) {
+  return { fh: hex(`file:${fileOf}`), ah: hex(`audio:${audioOf}`), fv: 1 }
+}
+
+// The copies a real library collects: a pack downloaded twice, a Finder
+// duplicate left beside the original, a bounce exported to AIFF.
+const COPIES = [
+  ['DSC_Soul_Chop_03', 'download'],
+  ['DSC_Soul_Chop_07', 'download'],
+  ['DSC_Vox_Chop_02', 'download'],
+  ['NSK_Kick_04', 'download'],
+  ['NSK_Kick_04', 'copy'],
+  ['NSK_808_02', 'download'],
+  ['NSK_Snare_09', 'download'],
+  ['NSK_Trap_Drum_Loop_02', 'aiff'],
+  ['BBB_Break_05', 'copy'],
+  ['BBB_Break_05', 'copy 2'],
+  ['LFK_Rhodes_Sketch_04', 'aiff'],
+  ['BDD_808_Slide_03', 'download'],
+  ['VC3_Choir_Phrase_02', 'download'],
+]
+
+function copiesOf(rows, added) {
+  const out = []
+  const seen = new Map()
+  for (const [prefix, how] of COPIES) {
+    const original = rows.find((row) => row.file.startsWith(`${prefix}_`) || row.file === `${prefix}.wav`)
+    if (!original) continue
+    const stem = original.file.replace(/\.wav$/, '')
+    const pack = original.path.slice(ROOT.length + 1).split('/')[0]
+    const sub = original.path.split('/').pop()
+    let file = original.file
+    let path = `${DOWNLOADS}/${pack} (1)/${sub}`
+    if (how === 'copy' || how === 'copy 2') {
+      file = `${stem} ${how}.wav`
+      path = original.path
+    } else if (how === 'aiff') {
+      file = `${stem}.aif`
+      path = `${DOWNLOADS}/AIFF exports`
+    }
+    const id = `${path}/${file}`
+    const n = (seen.get(original.id) || 0) + 1
+    seen.set(original.id, n)
+    const row = { ...original, id, file, path, added: added + out.length, seed: original.id }
+    delete row.fh
+    delete row.ah
+    delete row.fv
+    // An exact copy has the original's bytes; an export only its audio.
+    if (original.fh) Object.assign(row, fingerprint(how === 'aiff' ? id : original.id, original.id))
+    out.push(row)
+  }
+  return out
 }
 
 function oneShotLength(voice, seed) {
@@ -217,7 +290,7 @@ function synth(row, sr) {
   const n = Math.max(1, Math.round(row.duration * sr))
   const L = new Float32Array(n)
   const R = new Float32Array(n)
-  const r = rng(hashText(row.id))
+  const r = rng(hashText(row.seed || row.id))
   const noise = () => r() * 2 - 1
   const key = parseKey(row.key)
   const add = (i, v, pan = 0) => {
@@ -422,7 +495,7 @@ export function install(params) {
   const mode = params.get('state') || 'library'
   const all = build()
   const byId = new Map(all.map((row) => [row.id, row]))
-  const folders = PACKS.map((p) => `${ROOT}/${p.folder}`)
+  const folders = [...PACKS.map((p) => `${ROOT}/${p.folder}`), DOWNLOADS]
   const events = []
   let library = mode === 'empty' || mode === 'scan' ? [] : all
   const favorites = new Set(
@@ -443,6 +516,14 @@ export function install(params) {
   const prefs = { output_base: '/Users/producer/Music/Organized Samples' }
   let scanning = null
   let lastRemoved = null
+  let working = false // a duplicate check or clean-up is running
+  let lastClean = null
+  const identified = {}
+  let token = mode === 'identify' && params.get('token') !== '0' ? 'demo' : ''
+  if (mode === 'identify' && token) {
+    const chop = all.find((row) => row.file.startsWith('DSC_Vox_Chop_02'))
+    identified[chop.id] = { match: RECORDS.Vox_Chop_02.match, shift: 0, tried: [0], at: Date.now() / 1000 - 86400 * 3 }
+  }
 
   // Audio is fetched from this made-up origin; the fetch wrapper below
   // answers it with a freshly synthesized WAV.
@@ -459,8 +540,100 @@ export function install(params) {
   }
 
   const strip = (row) => {
-    const { voice, ...rest } = row
+    const { voice, seed, ...rest } = row
     return rest
+  }
+
+  const inLibrary = (id) => library.some((row) => row.id === id)
+
+  function userLayer(ids) {
+    return {
+      favorites: ids.filter((id) => favorites.has(id)),
+      tags: Object.fromEntries(ids.filter((id) => tags[id]?.length).map((id) => [id, [...tags[id]]])),
+      identified: Object.fromEntries(ids.filter((id) => identified[id]).map((id) => [id, identified[id]])),
+    }
+  }
+
+  // Timed steps, so progress shows the way it does in the app.
+  function steps(list, every, done) {
+    const next = () => {
+      if (!list.length) return done()
+      list.shift()()
+      setTimeout(next, every)
+    }
+    setTimeout(next, every)
+  }
+
+  // Each copy's prints were taken when its pack was built; the unchecked
+  // pack's are handed over by Check, as if read from disk.
+  function fingerprintsOf(row) {
+    const original = all.find((x) => x.id === row.seed)
+    const isExport = row.file.endsWith('.aif')
+    return original ? fingerprint(isExport ? row.id : original.id, original.id) : fingerprint(row.id, row.id)
+  }
+
+  function absorb(keeper, copies) {
+    const change = { favorite: false, tags: [], identified: false }
+    if (!favorites.has(keeper) && copies.some((id) => favorites.has(id))) {
+      favorites.add(keeper)
+      change.favorite = true
+    }
+    const own = tags[keeper] || []
+    for (const id of copies) {
+      for (const t of tags[id] || []) {
+        if (!own.includes(t)) {
+          own.push(t)
+          change.tags.push(t)
+        }
+      }
+    }
+    if (own.length) tags[keeper] = own
+    const found = copies.map((id) => identified[id]).filter(Boolean)
+    if (!identified[keeper] && found.length) {
+      identified[keeper] = found.find((r) => r.match) || found[0]
+      change.identified = true
+    }
+    return change
+  }
+
+  function unabsorb(keeper, change) {
+    if (change.favorite) favorites.delete(keeper)
+    if (change.tags.length && tags[keeper]) tags[keeper] = tags[keeper].filter((t) => !change.tags.includes(t))
+    if (change.identified) delete identified[keeper]
+  }
+
+  // One lookup per pitch step, stopping at the first match, as identify.py
+  // does; a one-shot under 1.5s fails the way AudD answers a clip too short.
+  function lookup(path, list, triedBefore) {
+    const row = byId.get(path)
+    const name = Object.keys(RECORDS).find((k) => row.file.includes(k))
+    const record = name ? RECORDS[name] : null
+    const tried = []
+    const finish = (shift) => {
+      const at = Date.now() / 1000
+      let result
+      if (shift !== null) result = { match: record.match, shift, tried, at }
+      else if (identified[path]?.match) result = { ...identified[path], checked_again: at }
+      else {
+        const all = [...new Set([...triedBefore, ...tried])].sort((a, b) => Math.abs(a) - Math.abs(b) || a - b)
+        result = { match: null, shift: null, tried: all, at }
+      }
+      identified[path] = result
+      events.push({ type: 'identify', path, state: 'done', result })
+    }
+    const next = () => {
+      if (tried.length === list.length) return finish(null)
+      const step = list[tried.length]
+      events.push({ type: 'identify', path, state: 'working', step, of: list.length })
+      tried.push(step)
+      setTimeout(() => {
+        if (row.type === 'One-Shot' && row.duration < 1.5) {
+          events.push({ type: 'identify', path, state: 'error', error: 'This sample is too short to identify: a lookup needs a few seconds of audio.' })
+        } else if (record && record.shift === step) finish(step)
+        else next()
+      }, tried.length === 1 ? 1400 : 700)
+    }
+    next()
   }
 
   function scan(rows, folder) {
@@ -486,7 +659,22 @@ export function install(params) {
 
   if (mode === 'scan') scan(all.slice(0, 160), 'Night Shift Dark Trap Kit')
 
-  window.__demoBoot = ({ filters, project, view, select }) => {
+  window.__demoBoot = ({ filters, project, view, select, identify }) => {
+    if (mode === 'dupes') {
+      filters.scope = 'duplicates'
+      const copy = all.find((row) => row.file.startsWith('NSK_Kick_04') && row.file.includes(' copy'))
+      setTimeout(() => select(copy.id), 300)
+      return
+    }
+    if (mode === 'identify') {
+      const chop = all.find((row) => row.file.startsWith('DSC_Vox_Chop_02'))
+      filters.search = 'vox_chop'
+      setTimeout(() => {
+        select(chop.id)
+        setTimeout(identify, 200)
+      }, 300)
+      return
+    }
     if (mode === 'tags') {
       filters.tags = ['beat tape 3']
       const tagged = all.find((row) => tags[row.id]?.includes('beat tape 3'))
@@ -511,17 +699,19 @@ export function install(params) {
   window.pywebview = {
     api: {
       get_state: async () => ({
-        busy: Boolean(scanning),
+        busy: Boolean(scanning) || working,
         audio_base: base,
         audio_token: 'demo',
         library_url: null,
         native_drag: false,
+        identify: { configured: Boolean(token), token_url: 'https://dashboard.audd.io/' },
       }),
       get_library: async () => ({
         samples: library.map(strip),
         folders: library.length ? folders : [],
         favorites: [...favorites],
         tags,
+        identified,
         prefs,
       }),
       poll_events: async () => events.splice(0),
@@ -598,7 +788,135 @@ export function install(params) {
       arm_drag: async () => false,
       disarm_drag: async () => true,
       write_render: async (name) => `/Users/producer/Library/Application Support/Auxiox Northstar/Synced Renders/${name}`,
+
+      check_duplicates: async () => {
+        if (scanning || working) return { ok: false, error: 'Already working — wait for the current scan or copy.' }
+        const rows = library.filter((row) => !row.fh)
+        if (!rows.length) return { ok: true, total: 0 }
+        working = true
+        events.push({ type: 'status', state: 'checking', folder: 'your library' }, { type: 'start', total: rows.length })
+        let done = 0
+        const batches = []
+        for (let i = 0; i < rows.length; i += 4) {
+          batches.push(() => {
+            for (const row of rows.slice(i, i + 4)) {
+              Object.assign(row, fingerprintsOf(row))
+              events.push({ type: 'fingerprinted', done: ++done, row: strip(row) })
+            }
+          })
+        }
+        steps(batches, 140, () => {
+          working = false
+          events.push({ type: 'summary', op: 'check', checked: rows.length, total: rows.length, errors: 0, cancelled: false })
+          events.push({ type: 'status', state: 'idle' })
+        })
+        return { ok: true, total: rows.length }
+      },
+      clean_duplicates: async (plan) => {
+        if (scanning || working) return { ok: false, error: 'Already working — wait for the current scan or copy.' }
+        const kept = new Set(plan.map((p) => p.keep))
+        const seen = new Set()
+        const groups = []
+        let skipped = 0
+        for (const item of plan) {
+          const keeper = byId.get(item.keep)
+          if (!keeper || !inLibrary(keeper.id)) {
+            skipped += item.remove.length
+            continue
+          }
+          const copies = []
+          for (const id of item.remove) {
+            const row = byId.get(id)
+            const same = row && ((row.ah && row.ah === keeper.ah) || (row.fh && row.fh === keeper.fh))
+            if (same && inLibrary(id) && !kept.has(id) && !seen.has(id)) {
+              copies.push(row)
+              seen.add(id)
+            } else skipped++
+          }
+          if (copies.length) groups.push([keeper.id, copies])
+        }
+        const total = groups.reduce((n, [, c]) => n + c.length, 0)
+        if (!total) return { ok: false, error: 'Nothing was moved: those copies changed or went missing since they were checked. Rescan the folder and try again.' }
+        working = true
+        events.push({ type: 'status', state: 'cleaning' }, { type: 'start', total })
+        const moved = []
+        const changes = []
+        let done = 0
+        const work = groups.map(([keeper, copies]) => () => {
+          for (const row of copies) {
+            moved.push({ row, keep: keeper })
+            events.push({ type: 'progress', done: ++done })
+          }
+          changes.push([keeper, absorb(keeper, copies.map((row) => row.id))])
+        })
+        steps(work, 60, () => {
+          const gone = new Set(moved.map((m) => m.row.id))
+          library = library.filter((row) => !gone.has(row.id))
+          lastClean = { moved, changes }
+          working = false
+          events.push({ type: 'removed', paths: [...gone] })
+          events.push({ type: 'summary', op: 'clean', moved: moved.length, failed: 0, skipped, total, ...userLayer(changes.map(([k]) => k)) })
+          for (const m of moved) events.push({ type: 'log', message: `Moved to the Trash: ${m.row.id} (kept ${m.keep})` })
+          events.push({ type: 'status', state: 'idle' })
+        })
+        return { ok: true, total, skipped }
+      },
+      undo_clean: async () => {
+        if (!lastClean) return { ok: false, error: 'There is no clean-up to undo.' }
+        const { moved, changes } = lastClean
+        lastClean = null
+        library.push(...moved.map((m) => m.row))
+        for (const [keeper, change] of changes) unabsorb(keeper, change)
+        const keepers = changes.map(([k]) => k)
+        const ids = [...moved.map((m) => m.row.id), ...keepers]
+        return { ok: true, samples: moved.map((m) => strip(m.row)), failed: 0, ...userLayer(ids), keepers }
+      },
+
+      identify_status: async () => ({ configured: Boolean(token), token_url: 'https://dashboard.audd.io/' }),
+      set_identify_token: async (value) => {
+        token = String(value || '').trim()
+        return { configured: Boolean(token), token_url: 'https://dashboard.audd.io/' }
+      },
+      identify_sample: async (path, pitched = false) => {
+        if (!byId.get(path)) return { ok: false, error: 'That sample is no longer on disk.' }
+        if (!token) return { ok: false, error: 'Add your AudD token first.', needs_token: true }
+        const previous = identified[path] || {}
+        let triedBefore = previous.match ? [] : previous.tried || []
+        let list = (pitched ? PITCH_STEPS : [0]).filter((s) => !triedBefore.includes(s))
+        if (!list.length) {
+          list = pitched ? [...PITCH_STEPS] : [0]
+          triedBefore = []
+        }
+        setTimeout(() => lookup(path, list, triedBefore), 50)
+        return { ok: true, lookups: list.length }
+      },
     },
   }
 }
+
+/* ------------------------------------------------------------- identify */
+
+const PITCH_STEPS = [0, -1, 1, -2, 2, -3, 3, -4, 4]
+
+// Invented records, so the demo never names a real song or its owners. The
+// ISRCs use ZZ, the code no country holds; the links go to example.com.
+const LINKS = { song: 'https://example.com/song', apple_music: 'https://example.com/apple-music', spotify: 'https://example.com/spotify' }
+
+const RECORDS = {
+  Vox_Chop_02: {
+    shift: 0,
+    match: {
+      title: 'Paper Lanterns', artist: 'The Marigold Session', album: 'Low Light Hours', label: 'Example Records',
+      year: 1974, writers: 'R. Example, J. Placeholder', isrc: 'ZZ-DEM-74-00012', timecode: '01:12', links: LINKS,
+    },
+  },
+  Choir_Phrase_03: {
+    shift: -2,
+    match: {
+      title: 'Hold the River', artist: 'Sister Juniper & The Fieldstones', album: 'Hold the River', label: 'Sample Street Music',
+      year: 1969, writers: 'M. Fictional', isrc: 'ZZ-DEM-69-00031', timecode: '00:47', links: LINKS,
+    },
+  },
+}
+
 
